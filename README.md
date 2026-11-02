@@ -121,10 +121,12 @@ agentlab uninstall                          remove .agentlab from the current re
 agentlab doctor                             check Pi, profile, guard, and target repository
 agentlab config                             show the resolved configuration
 agentlab status [--json]                    workstreams, reports, gates, pending RFCs
-agentlab inbox [--all] [--json]             attention inbox: only items that need a human
+agentlab inbox [--category L] [--since D]  attention inbox: only items that need a human
+agentlab decisions [--kind K] [--since D]  decisions already recorded (read-only)
 agentlab decide <id> [--ack|--approve|--reject] [--note TEXT]
 agentlab ticket <new|list|show|authorize|reject|set|revalidate|resume> ...
 agentlab source github <poll|status> [--repo OWNER/NAME] [--input FILE]
+agentlab outbox <add|list|show|send|withdraw>  durable replies with receipts
 agentlab preflight <ws>
 agentlab run <ws> [--detach] [extra...]
 agentlab gate <ws> [--here]                 gate the worker worktree by default
@@ -139,7 +141,7 @@ See [`docs/usage.md`](docs/usage.md) for details.
 ## Platform tests
 
 ```bash
-bash tests/platform_smoke.sh        # 113 checks: scripts, CLI, install lifecycle, session guards
+bash tests/platform_smoke.sh        # 137 checks: scripts, CLI, install lifecycle, session guards, outbox
 bash scripts/validate-harness.sh    # 27 checks: full gate loop, no model calls
 bash scripts/demo-attention.sh      # one-command attention demo: candidate -> inbox -> ticket
 ```

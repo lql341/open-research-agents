@@ -272,6 +272,24 @@ the thread re-opens it as `pending` with an `updates` entry.
 cover triage: filter what needs attention now, and read what was already decided
 without touching state.
 
+### 4.10 Outbox
+
+A reply is a durable record, not a side effect of a worker log:
+
+```bash
+agentlab outbox add --ticket <id> --body "gate passed; report attached"
+agentlab outbox send
+agentlab outbox list --status failed
+agentlab outbox withdraw <id> --reason "..."
+```
+
+The outbox writes before sending, stores a receipt (`comment_id`, `url`) after the
+channel confirms, and backs off exponentially on failure. A retry checks the thread
+for an identical comment first, so a retry never duplicates a reply. One reply per
+ticket/thread: a second one needs a new decision and `--force`. Threads come from
+the approved candidate; a ticket without a thread is never replied to. Failed
+sends appear in `agentlab status` and as an inbox item `outbox:<id>`.
+
 ## 5. Run, review, integrate
 
 ```bash
@@ -311,8 +329,8 @@ Important:
   `UNVERIFIED`. Use `--here` only when you mean the current checkout.
 - `agentlab integrate` refuses a dirty tree. Untracked records under
   `.agentlab/repro/`, `.agentlab/decisions/`, `.agentlab/tickets/`,
-  `.agentlab/candidates/`, and `.agentlab/sources/` are the only exception; they
-  are committed with the integration.
+  `.agentlab/candidates/`, `.agentlab/sources/`, and `.agentlab/outbox/` are the
+  only exception; they are committed with the integration.
 - `agentlab status` shows `WORKTREE=repro` when the only uncommitted files are
   gate records.
 

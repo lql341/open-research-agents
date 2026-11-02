@@ -30,6 +30,7 @@ DEFAULT_POLICY = {
     "ticket": "pending",
     "ticket_review": "review",
     "candidate": "pending",
+    "outbox_failure": "pending",
 }
 ERROR_MARKERS = (
     "OpenAI API error",
@@ -83,6 +84,7 @@ def policy_from_env(env: dict[str, str]) -> dict[str, str]:
         "ATTENTION_TICKET": "ticket",
         "ATTENTION_TICKET_REVIEW": "ticket_review",
         "ATTENTION_CANDIDATE": "candidate",
+        "ATTENTION_OUTBOX_FAILED": "outbox_failure",
     }
     for key, kind in mapping.items():
         value = env.get(key, "").strip().lower()
@@ -282,6 +284,37 @@ def candidate_items(agentlab: Path, policy: dict[str, str]) -> list[dict[str, ob
     return items
 
 
+def outbox_items(agentlab: Path, policy: dict[str, str]) -> list[dict[str, object]]:
+    items: list[dict[str, object]] = []
+    directory = agentlab / "outbox"
+    if not directory.is_dir():
+        return items
+    for path in sorted(directory.glob("*.json")):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if record.get("status") != "failed":
+            continue
+        category = policy.get("outbox_failure", "pending")
+        if category == "ignore":
+            continue
+        thread = record.get("thread") or {}
+        items.append({
+            "id": f"outbox:{record.get('id', path.stem)}",
+            "kind": "outbox_failure",
+            "category": category,
+            "title": f"reply to {record.get('ticket', '?')} not sent",
+            "detail": f"attempts={record.get('attempts', 0)} thread="
+                      f"{thread.get('repo', '-')}#{thread.get('number', '-')} "
+                      f"error={short(str(record.get('last_error', '')), 60)}",
+            "at": record.get("updated_at", ""),
+            "path": str(path),
+            "fingerprint": fingerprint(path.read_text(encoding="utf-8", errors="replace")),
+        })
+    return items
+
+
 def load_decisions(decisions_dir: Path) -> list[dict[str, object]]:
     records: list[dict[str, object]] = []
     if not decisions_dir.is_dir():
@@ -347,6 +380,7 @@ def collect(root: Path) -> tuple[dict[str, str], list[dict[str, object]]]:
             items.append(item)
     items.extend(ticket_items(agentlab, policy))
     items.extend(candidate_items(agentlab, policy))
+    items.extend(outbox_items(agentlab, policy))
     for ws in modules:
         path = latest_repro(agentlab / "repro", ws)
         if path:
@@ -466,11 +500,16 @@ def command_decide(args: argparse.Namespace) -> int:
                 return 2
             ticket_id = candidate_id
             try:
+                thread = None
+                if candidate.get("repo") and candidate.get("number"):
+                    thread = {"kind": "github", "repo": str(candidate["repo"]),
+                              "number": int(candidate["number"]), "url": str(candidate.get("url", ""))}
                 tickets.create(
                     root, ticket_id, str(candidate.get("title", ticket_id)), args.workstream,
                     source="github", sender=str(candidate.get("sender", "unknown")),
                     strength=str(candidate.get("strength", "inferred")), rule="github",
                     reason=args.note or "approved from attention inbox", status="authorized",
+                    thread=thread,
                 )
             except ValueError as error:
                 print(f"decide: {error}", file=sys.stderr)

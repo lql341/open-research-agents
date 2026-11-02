@@ -381,6 +381,7 @@ rm -rf ~/.pi/agentlab      # removes the worker login state
 | `<repo>/.agentlab/decisions/` | Human / inbox | Decision records |
 | `<repo>/.agentlab/candidates/` | GitHub source | Pending source candidates |
 | `<repo>/.agentlab/sources/` | Source | Last poll state per source |
+| `<repo>/.agentlab/outbox/` | Agent / inbox | Durable replies and receipts |
 | `~/.config/agentlab/config.toml` | Operator | CLI configuration |
 | `~/.pi/agentlab/` | Operator | Worker Pi configuration |
 

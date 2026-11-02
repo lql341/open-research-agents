@@ -137,7 +137,8 @@ def transition(root: Path, ticket: dict, to: str, reason: str = "", actor: str =
 def create(root: Path, ticket_id: str, title: str, workstream: str,
            source: str = "manual", sender: str = "human",
            strength: str = "explicit", rule: str = "manual",
-           reason: str = "", status: str = "proposed") -> dict:
+           reason: str = "", status: str = "proposed",
+           thread: dict | None = None) -> dict:
     agentlab = root / ".agentlab"
     if not (agentlab / "domain.env").is_file():
         raise ValueError(".agentlab/ not found")
@@ -173,6 +174,9 @@ def create(root: Path, ticket_id: str, title: str, workstream: str,
         "updated_at": timestamp,
         "history": history,
     }
+    if thread:
+        # The source thread is where an outbox reply goes; it is never guessed.
+        ticket["thread"] = thread
     save(root, ticket)
     return ticket
 

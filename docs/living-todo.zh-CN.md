@@ -2,7 +2,7 @@
 
 # Living TODO
 
-更新：2026-11-03
+更新：2026-11-04
 
 本页是平台仓库的短期交接。长期计划见
 [`IMPLEMENTATION_PLAN.zh-CN.md`](../IMPLEMENTATION_PLAN.zh-CN.md)。本页记录当前在做什么、
@@ -11,7 +11,7 @@
 ## 基线
 
 ```text
-平台        main，113 项 smoke / 27 项 harness
+平台        main，137 项 smoke / 27 项 harness
 目标        OneFLOW（本地 dev），已安装 .agentlab
 Source 身份 lql341-agent，通过 gh-agent
 真人身份    lql341（请求者与审批者）
@@ -39,20 +39,32 @@ Source 身份 lql341-agent，通过 gh-agent
 - actor 解析对每个变化的 issue/PR 调用一次 `gh api`；`--input` fixture 跳过，保持离线可复现。
 - 没有时间戳的条目在 `inbox --since` 下保留，而不是被丢弃。
 
-验收：smoke（113 项）覆盖——重复轮询不产生重复候选；限流轮询以非零码退出，同时保留上次
+验收：smoke 覆盖——重复轮询不产生重复候选；限流轮询以非零码退出，同时保留上次
 计数与 `last_ok`；inbox 过滤结果与 `--json` 一致。
 
-## 下一步 — v0.5 Outbox 与 Channel
+## 下一步 — v0.5 Outbox 与 Channel（已完成）
 
-- [ ] 持久化 outbox，位于 `.agentlab/outbox/`（如果量级需要再考虑 SQLite）。
-- [ ] 第一个 Channel：通过 `GITHUB_CLI` 发送 GitHub issue/PR 评论。
-- [ ] Receipt：sent、failed、retrying、withdrawn；退避重试。
-- [ ] 每个 ticket/thread 默认只回复一次，除非新 decision 明确要求再次回复。
-- [ ] 不自动合并、不主动评论、不以真人身份发言。
+- [x] 持久化 outbox，位于 `.agentlab/outbox/`（JSON 记录；量级还不需要 SQLite）。
+- [x] 第一个 Channel：通过 `GITHUB_CLI` 发送 GitHub issue/PR 评论。
+- [x] Receipt：sent、failed、retrying、withdrawn；退避重试。
+- [x] 每个 ticket/thread 默认只回复一次，除非新 decision 明确要求（新决定后加 `--force`）。
+- [x] 不自动合并、不主动评论、不以真人身份发言。
 
-验收：回复只发送一次；重试不产生重复评论；发送失败在 `inbox`/`status` 中可见。
+实现说明：
 
-## 然后 — v0.6 Ticket 执行
+- `.agentlab/outbox/<id>.json` 含 `status`、`attempts`、`next_attempt_at`、
+  `receipt`、`last_error`；id 为 `ob-<ticket>-<正文哈希>`，重复添加相同正文是幂等的。
+- 先写后发：`queued -> sending -> sent`，因此发送中崩溃可见且可恢复。
+- 重试会先读取线程评论；「已发出但未记下 receipt」会被沿用而不是重复发送。
+- 批准候选时把线程（`repo`、`number`、`url`）写入 ticket；没有线程的 ticket 拒绝
+  `outbox add`。
+- 发送失败会成为收件箱条目 `outbox:<id>`（`ATTENTION_OUTBOX_FAILED`），并在
+  `agentlab status` 中显示（`outbox=` 计数与每条错误）。
+
+验收：smoke 覆盖——回复只发送一次；重试不产生重复评论；发送失败在 `inbox`/`status`
+可见；已撤回的记录不会被发送。
+
+## 然后 — v0.6 Ticket 执行（下一个）
 
 - [ ] `agentlab run <ws> --ticket <id>` 校验 ticket，置为 `running`，并把 ticket id 传给 worker。
 - [ ] worker 退出后，成功置 `review`，失败置 `blocked`；记录 commit、report 和 session。
@@ -103,5 +115,7 @@ v0.4.1 验收前不要开始 v0.5。
 - v0.4 GitHub Source observe 模式；agent 账号通过 `gh-agent`。
 - v0.4.1 Source/收件箱硬化：分页、限流、轮询健康度、每线程一个候选、inbox 过滤、
   `agentlab decisions`。
+- v0.5 持久化 outbox：先写后发、GitHub 评论 Channel、receipt、退避重试不重复评论、
+  撤回、失败可见。
 - 安装器创建 `tickets/candidates/sources/decisions`；`update` 补充缺失 env key，不覆盖已有值。
 - 一条命令的注意力演示（`scripts/demo-attention.sh`）。

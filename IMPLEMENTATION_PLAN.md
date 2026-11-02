@@ -540,7 +540,7 @@ ships independently and leaves the previous one usable. Short-term handoff:
 
 - Pi worker in a worktree, independent session, scope, gate, report, repro.
 - OneFLOW target in audit mode; two read-only audits completed.
-- Platform and target packs; 113 smoke checks and 27 harness checks.
+- Platform and target packs; 137 smoke checks and 27 harness checks.
 
 Limitation: the human still decides what enters attention. There is no Source,
 Mandate, Ticket, Outbox, or attention view.
@@ -611,7 +611,7 @@ Current implementation: `agentlab source github poll/status`,
 `.agentlab/candidates/`, `.agentlab/sources/github.json`. See
 [`docs/usage.md`](docs/usage.md).
 
-### v0.4.1 — Source and inbox hardening (next)
+### v0.4.1 — Source and inbox hardening
 
 Goal: make the attention loop reliable enough for daily use before adding
 outbound communication.
@@ -633,7 +633,7 @@ preserves the previous state and reports an error; inbox filters match `--json`.
 
 Current short-term work is tracked in [`docs/living-todo.md`](docs/living-todo.md).
 
-### v0.5 — Outbox and Channel
+### v0.5 — Outbox and Channel (done)
 
 Goal: make external communication durable and idempotent.
 
@@ -644,7 +644,11 @@ Goal: make external communication durable and idempotent.
 Acceptance: a reply is sent once, retries do not duplicate comments, and a failed
 send is visible in `status`.
 
-### v0.6 — Ticket execution parity
+Current implementation: `agentlab outbox add/list/show/send/withdraw`,
+`.agentlab/outbox/<id>.json`, one GitHub comment channel through `GITHUB_CLI`. See
+[`docs/usage.md`](docs/usage.md).
+
+### v0.6 — Ticket execution parity (next)
 
 Goal: match dsh-superagent's execution semantics where they matter for solo work.
 

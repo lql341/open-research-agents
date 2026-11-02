@@ -202,7 +202,42 @@ explicit decision.
 Source state is stored in `.agentlab/sources/github.json`; candidates are stored
 in `.agentlab/candidates/`.
 
-## 3.4 One-command demo
+## 3.4 Outbox and Channel (v0.5)
+
+Outbound replies go through a durable outbox: the record is written **before** the
+send, so a crash never loses a reply, and it is only `sent` once the channel
+returns a receipt.
+
+```bash
+agentlab outbox add --ticket <id> --body "result or question"
+agentlab outbox add --ticket <id> --thread owner/repo#12 --body "..."
+agentlab outbox list [--status failed] [--json]
+agentlab outbox show <id>
+agentlab outbox send [<id>] [--max-attempts 3] [--backoff 60] [--force]
+agentlab outbox withdraw <id> --reason "why"
+```
+
+The thread comes from the ticket (`--thread` overrides it), which comes from the
+approved candidate. A ticket without a thread cannot be replied to: there are no
+unsolicited comments and no guessed targets.
+
+Rules and states:
+
+- one reply per ticket/thread; a second one needs a new decision and `--force`;
+- the same body for the same ticket is idempotent (same `ob-<ticket>-<hash>` id);
+- `queued -> sending -> sent | retrying -> failed | withdrawn`;
+- retries use exponential backoff (`--backoff`, capped at one hour) and start from
+  `retrying`; after `--max-attempts` the record becomes `failed`;
+- a retry first reads the thread's comments, so a send that posted but lost its
+  receipt is recovered instead of duplicated;
+- `sent` records cannot be withdrawn.
+
+Channel: GitHub issue/PR comments through `GITHUB_CLI` (the agent account).
+`agentlab status` prints outbox counts and every `failed` error; a failed reply is
+also an inbox item `outbox:<id>` (`ATTENTION_OUTBOX_FAILED`, default `pending`).
+There is no auto-merge and no posting as the human account.
+
+## 3.5 One-command demo
 
 ```bash
 bash scripts/demo-attention.sh
@@ -283,7 +318,8 @@ agentlab gate <ws> --here
 
 `agentlab integrate` refuses a dirty base checkout. Untracked records under
 `.agentlab/repro/`, `.agentlab/decisions/`, `.agentlab/tickets/`,
-`.agentlab/candidates/`, and `.agentlab/sources/` are the only exception; they are
+`.agentlab/candidates/`, `.agentlab/sources/`, and `.agentlab/outbox/` are the only
+exception; they are
 committed with the integration.
 
 `agentlab status` shows `WORKTREE=repro` when the only uncommitted files are

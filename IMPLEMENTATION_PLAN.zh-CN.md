@@ -532,7 +532,7 @@ v0.1 的协作是**异步的**：worker 通过 `TASKS.md`、`contracts/`、`RFC/
 
 - Pi worker 在独立工作树和会话中运行；scope、门禁、报告、repro 已打通。
 - OneFLOW target 处于 audit 模式；两个只读审计已完成。
-- 平台和 target pack；113 项 smoke 检查和 27 项 harness 检查。
+- 平台和 target pack；137 项 smoke 检查和 27 项 harness 检查。
 
 局限：仍由人决定什么进入注意力；没有 Source、Mandate、Ticket、Outbox 或注意力视图。
 
@@ -592,7 +592,7 @@ proposed 和 stale ticket 会出现在收件箱。参见 [`docs/usage.zh-CN.md`]
 当前实现：`agentlab source github poll/status`、`.agentlab/candidates/`、
 `.agentlab/sources/github.json`。参见 [`docs/usage.zh-CN.md`](docs/usage.zh-CN.md)。
 
-### v0.4.1 — Source 与收件箱硬化（下一步）
+### v0.4.1 — Source 与收件箱硬化
 
 目标：在增加对外通信之前，让注意力闭环达到可日常使用的可靠度。
 
@@ -609,7 +609,7 @@ JSON 一致。
 
 当前短期工作见 [`docs/living-todo.zh-CN.md`](docs/living-todo.zh-CN.md)。
 
-### v0.5 — Outbox 与 Channel
+### v0.5 — Outbox 与 Channel（已完成）
 
 目标：让对外通信持久且幂等。
 
@@ -619,7 +619,10 @@ JSON 一致。
 
 验收：回复只发送一次；重试不产生重复评论；发送失败在 `status` 中可见。
 
-### v0.6 — Ticket 执行语义对齐
+当前实现：`agentlab outbox add/list/show/send/withdraw`、`.agentlab/outbox/<id>.json`、
+通过 `GITHUB_CLI` 的一个 GitHub 评论 Channel。见 [`docs/usage.zh-CN.md`](docs/usage.zh-CN.md)。
+
+### v0.6 — Ticket 执行语义对齐（下一个）
 
 目标：在 solo 场景重要的地方对齐 dsh-superagent 的执行语义。
 

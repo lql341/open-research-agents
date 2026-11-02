@@ -504,6 +504,150 @@ assert records[0]['decision'] == 'approved', records[0]
 PYCHECK
 rm -rf "$PAGED"
 
+echo "== outbox: write before send, receipts, retry without duplicates"
+OUTBOX="$TMP/outbox"
+export OUTBOX_DIR="$OUTBOX"
+export OUTBOX_LOG="$TMP/gh.log"
+mkdir -p "$OUTBOX/bin"
+cp -R "$ROOT/tests/fixtures/mini-target/." "$OUTBOX/"
+( cd "$OUTBOX" && git init -q -b main && git add -A && git commit -q -m init ) >/dev/null
+cat > "$OUTBOX/bin/gh-fake" <<'FAKE'
+#!/usr/bin/env python3
+import json, os, sys
+
+args = sys.argv[1:]
+mode = os.environ.get('FAKE_GH_MODE', 'ok')
+log = os.environ['FAKE_GH_LOG']
+body = os.environ.get('FAKE_GH_BODY', '')
+
+
+def note(entry):
+    with open(log, 'a') as handle:
+        handle.write(entry + '\n')
+
+
+if args[:2] == ['api', 'user']:
+    print('octobot')
+    sys.exit(0)
+if args[:1] != ['api']:
+    sys.exit(1)
+rest = args[1:]
+method = 'GET'
+if rest[:1] == ['--method']:
+    method = rest[1]
+    rest = rest[2:]
+path = rest[0]
+if method == 'POST':
+    payload = json.load(sys.stdin)
+    note('POST %s' % payload.get('body', ''))
+    if mode == 'fail':
+        print('HTTP 502: bad gateway', file=sys.stderr)
+        sys.exit(1)
+    print(json.dumps({'id': 9001,
+                      'html_url': 'https://github.com/lql341/OneFLOW/issues/12#issuecomment-9001'}))
+    sys.exit(0)
+if path.endswith('/comments?per_page=100'):
+    note('GET %s' % path)
+    print(json.dumps([{'id': 9001, 'body': body}] if mode == 'present' else []))
+    sys.exit(0)
+print(json.dumps({'user': {'login': 'octobot'}}))
+FAKE
+chmod +x "$OUTBOX/bin/gh-fake"
+gh_outbox() { ( export GITHUB_CLI="$OUTBOX/bin/gh-fake" FAKE_GH_LOG="$OUTBOX_LOG"; cd "$OUTBOX" && "$ROOT/bin/agentlab" "$@" ); }
+posts() { grep -c '^POST' "$OUTBOX_LOG" 2>/dev/null || true; }
+
+gh_outbox source github poll --input "$ROOT/tests/fixtures/github-notifications.json" --repo lql341/OneFLOW >/tmp/agentlab-outbox-poll.txt 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: outbox source poll"; cat /tmp/agentlab-outbox-poll.txt; }
+gh_outbox decide candidate:gh-1001 --approve --workstream spatial --note "take it" >/tmp/agentlab-outbox-approve.txt 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: outbox candidate approve"; cat /tmp/agentlab-outbox-approve.txt; }
+gh_outbox ticket show gh-1001 --json >/tmp/agentlab-outbox-ticket.json 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: outbox ticket show"; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: approval did not keep the source thread"; }
+import json
+t = json.load(open('/tmp/agentlab-outbox-ticket.json'))
+assert t['thread'] == {'kind': 'github', 'repo': 'lql341/OneFLOW', 'number': 12,
+                       'url': 'https://github.com/lql341/OneFLOW/issues/12'}, t.get('thread')
+PYCHECK
+
+gh_outbox outbox add --ticket gh-1001 --body "Spatial gate passed; report attached." >/tmp/agentlab-outbox-add.txt 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: outbox add"; cat /tmp/agentlab-outbox-add.txt; }
+rc=0
+gh_outbox outbox add --ticket gh-1001 --body "Second reply without a new decision." >/tmp/agentlab-outbox-add2.txt 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a second reply per ticket was accepted"; }
+gh_outbox outbox add --ticket gh-1001 --body "Spatial gate passed; report attached." >/tmp/agentlab-outbox-add3.txt 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: outbox add is not idempotent"; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: duplicate outbox record"; }
+import glob, json, os
+records = [json.load(open(p)) for p in glob.glob(os.environ['OUTBOX_DIR'] + '/.agentlab/outbox/*.json')]
+assert len(records) == 1, [r['id'] for r in records]
+assert records[0]['status'] == 'queued', records[0]
+PYCHECK
+
+gh_outbox outbox send >/tmp/agentlab-outbox-send.txt 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: outbox send"; cat /tmp/agentlab-outbox-send.txt; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: receipt missing or duplicate comment"; }
+import glob, json, os
+log = open(os.environ['OUTBOX_LOG']).read().splitlines()
+assert len([l for l in log if l.startswith('POST')]) == 1, log
+record = json.load(open(glob.glob(os.environ['OUTBOX_DIR'] + '/.agentlab/outbox/*.json')[0]))
+assert record['status'] == 'sent', record
+assert record['receipt']['comment_id'] == '9001', record['receipt']
+assert record['receipt']['channel'] == 'github', record['receipt']
+PYCHECK
+
+# A retry after a lost receipt must find the existing comment instead of posting again.
+python3 - <<'PYCHECK'
+import glob, json, os
+path = glob.glob(os.environ['OUTBOX_DIR'] + '/.agentlab/outbox/*.json')[0]
+record = json.load(open(path))
+record.update({'status': 'sending', 'receipt': None, 'attempts': 1})
+open(path, 'w').write(json.dumps(record, indent=2) + '\n')
+PYCHECK
+( export GITHUB_CLI="$OUTBOX/bin/gh-fake" FAKE_GH_LOG="$OUTBOX_LOG" FAKE_GH_MODE=present
+  export FAKE_GH_BODY="Spatial gate passed; report attached."
+  cd "$OUTBOX" && "$ROOT/bin/agentlab" outbox send ) >/tmp/agentlab-outbox-recover.txt 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: receipt recovery"; cat /tmp/agentlab-outbox-recover.txt; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a retry duplicated the comment"; }
+import glob, json, os
+log = open(os.environ['OUTBOX_LOG']).read().splitlines()
+assert len([l for l in log if l.startswith('POST')]) == 1, log
+assert any(l.startswith('GET') for l in log), log
+record = json.load(open(glob.glob(os.environ['OUTBOX_DIR'] + '/.agentlab/outbox/*.json')[0]))
+assert record['status'] == 'sent' and record['receipt']['comment_id'] == '9001', record
+PYCHECK
+
+# A hard failure stops at the attempt limit and needs a human.
+gh_outbox outbox add --ticket gh-1001 --body "Retry me." --force >/tmp/agentlab-outbox-add4.txt 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: forced second reply refused"; cat /tmp/agentlab-outbox-add4.txt; }
+rc=0
+( export GITHUB_CLI="$OUTBOX/bin/gh-fake" FAKE_GH_LOG="$OUTBOX_LOG" FAKE_GH_MODE=fail
+  cd "$OUTBOX" && "$ROOT/bin/agentlab" outbox send --max-attempts 1 ) >/tmp/agentlab-outbox-fail.txt 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a failed send exited 0"; }
+gh_outbox outbox list --status failed --json >/tmp/agentlab-outbox-failed.json 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: outbox list --status"; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: failed record content"; }
+import json
+records = json.load(open('/tmp/agentlab-outbox-failed.json'))['records']
+assert len(records) == 1, records
+assert records[0]['attempts'] == 1, records[0]
+assert 'bad gateway' in records[0]['last_error'], records[0]
+PYCHECK
+gh_outbox status --json >/tmp/agentlab-outbox-status.json 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: status with outbox"; }
+gh_outbox inbox --category pending --json >/tmp/agentlab-outbox-inbox.json 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: inbox with outbox"; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a failed send is not visible in status/inbox"; }
+import json
+status = json.load(open('/tmp/agentlab-outbox-status.json'))
+assert status['outbox'].get('failed') == 1, status['outbox']
+assert status['outbox'].get('sent') == 1, status['outbox']
+items = [i for i in json.load(open('/tmp/agentlab-outbox-inbox.json'))['items'] if i['kind'] == 'outbox_failure']
+assert len(items) == 1, items
+assert items[0]['id'].startswith('outbox:ob-gh-1001-'), items[0]
+PYCHECK
+gh_outbox decide "$(python3 -c 'import json; print([i["id"] for i in json.load(open("/tmp/agentlab-outbox-inbox.json"))["items"] if i["kind"] == "outbox_failure"][0])')" --ack --note "will retry manually" >/tmp/agentlab-outbox-ack.txt 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: outbox failure ack"; cat /tmp/agentlab-outbox-ack.txt; }
+gh_outbox outbox withdraw "$(python3 -c 'import json; print(json.load(open("/tmp/agentlab-outbox-failed.json"))["records"][0]["id"])')" --reason "thread moved" >/tmp/agentlab-outbox-withdraw.txt 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: withdraw a failed record"; cat /tmp/agentlab-outbox-withdraw.txt; }
+gh_outbox outbox send >/tmp/agentlab-outbox-after-withdraw.txt 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: send after withdraw"; }
+gh_outbox outbox list --json >/tmp/agentlab-outbox-final.json 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: final outbox list"; }
+python3 - <<'PYTEST' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: withdrawn record was sent"; }
+import json, os
+records = json.load(open('/tmp/agentlab-outbox-final.json'))['records']
+by_body = {r['body']: r for r in records}
+assert by_body['Retry me.']['status'] == 'withdrawn', by_body['Retry me.']
+assert by_body['Spatial gate passed; report attached.']['status'] == 'sent'
+assert len([l for l in open(os.environ['OUTBOX_LOG']).read().splitlines() if l.startswith('POST')]) == 2
+PYTEST
+rm -rf "$OUTBOX"
+
 echo "----"
 echo "smoke: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

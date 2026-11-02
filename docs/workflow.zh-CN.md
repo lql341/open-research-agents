@@ -252,6 +252,22 @@ agentlab decide candidate:<id> --approve --workstream <ws> --note "..."
 `agentlab inbox --category`、`agentlab inbox --since`、`agentlab decisions` 覆盖日常分拣：
 筛选当前需要人处理的事项，以及查看已做出的决定（只读，不产生新状态）。
 
+### 4.10 Outbox
+
+回复是一条持久化记录，而不是 worker 日志的副作用：
+
+```bash
+agentlab outbox add --ticket <id> --body "门禁已通过；报告见附件"
+agentlab outbox send
+agentlab outbox list --status failed
+agentlab outbox withdraw <id> --reason "原因"
+```
+
+outbox 先写后发，Channel 确认后记录 receipt（`comment_id`、`url`），失败时指数退避。
+重试会先检查该线程是否已有相同评论，因此不会重复回复。每个 ticket/线程只回复一次，
+第二次需要新的决定并加 `--force`。线程来自被批准的候选；没有线程的 ticket 永不回复。
+发送失败会出现在 `agentlab status` 和收件箱条目 `outbox:<id>` 中。
+
 ## 5. 运行、审查、集成
 
 ```bash
@@ -290,7 +306,7 @@ git merge --no-ff integration
   误导性的 `UNVERIFIED`。只有确实要针对当前检出运行时才使用 `--here`。
 - `agentlab integrate` 会拒绝脏工作区。唯一例外是 `.agentlab/repro/`、
   `.agentlab/decisions/`、`.agentlab/tickets/`、`.agentlab/candidates/`、
-  `.agentlab/sources/` 下的未跟踪记录，它们会随 integration 一起提交。
+  `.agentlab/sources/`、`.agentlab/outbox/` 下的未跟踪记录，它们会随 integration 一起提交。
 - `agentlab status` 里 `WORKTREE=repro` 表示只有门禁生成的记录没提交，没有源码改动。
 
 ---

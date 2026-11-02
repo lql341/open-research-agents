@@ -186,7 +186,38 @@ agentlab decide candidate:<id> --approve --workstream <ws> --note "..."
 Source 状态保存在 `.agentlab/sources/github.json`；候选保存在
 `.agentlab/candidates/`。
 
-## 3.4 一条命令的演示
+## 3.4 Outbox 与 Channel（v0.5）
+
+对外回复统一走持久化 outbox：记录在发送**之前**写入，因此崩溃不会丢失回复；只有 Channel
+返回 receipt 后才标记为 `sent`。
+
+```bash
+agentlab outbox add --ticket <id> --body "结果或问题"
+agentlab outbox add --ticket <id> --thread owner/repo#12 --body "..."
+agentlab outbox list [--status failed] [--json]
+agentlab outbox show <id>
+agentlab outbox send [<id>] [--max-attempts 3] [--backoff 60] [--force]
+agentlab outbox withdraw <id> --reason "原因"
+```
+
+线程取自 ticket（可用 `--thread` 覆盖），而 ticket 的线程来自被批准的候选。没有线程的
+ticket 不能回复：不主动评论，也不猜测目标。
+
+规则与状态：
+
+- 每个 ticket/线程只回复一次；再次回复需要新的决定并加 `--force`；
+- 同一 ticket 的相同正文是幂等的（同一 `ob-<ticket>-<hash>` id）；
+- `queued -> sending -> sent | retrying -> failed | withdrawn`；
+- 重试使用指数退避（`--backoff`，上限一小时），状态为 `retrying`；达到 `--max-attempts`
+  后变为 `failed`；
+- 重试会先读取该线程的评论，因此「已发出但没记下 receipt」的情况会被恢复而不是重复发送；
+- `sent` 记录不能撤回。
+
+Channel：通过 `GITHUB_CLI`（agent 账号）发送 GitHub issue/PR 评论。`agentlab status`
+会显示 outbox 计数和每个 `failed` 的错误；发送失败同时成为收件箱条目 `outbox:<id>`
+（`ATTENTION_OUTBOX_FAILED`，默认 `pending`）。不自动合并，也不以真人身份发言。
+
+## 3.5 一条命令的演示
 
 ```bash
 bash scripts/demo-attention.sh
@@ -262,7 +293,8 @@ agentlab gate <ws> --here
 ```
 
 `agentlab integrate` 会拒绝脏的 base 检出。`.agentlab/repro/`、`.agentlab/decisions/`、
-`.agentlab/tickets/`、`.agentlab/candidates/`、`.agentlab/sources/` 下的未跟踪记录是唯一例外；
+`.agentlab/tickets/`、`.agentlab/candidates/`、`.agentlab/sources/`、`.agentlab/outbox/`
+下的未跟踪记录是唯一例外；
 它们会随 integration 一起提交。
 
 当唯一未提交的文件是生成的 repro 或 decision 记录时，`agentlab status` 显示

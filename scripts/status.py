@@ -201,6 +201,29 @@ def pending_rfcs(root: Path, agentlab: Path, ref: str | None) -> list[tuple[str,
     return items
 
 
+def read_outbox(agentlab: Path) -> list[dict]:
+    records: list[dict] = []
+    directory = agentlab / "outbox"
+    if not directory.is_dir():
+        return records
+    for path in sorted(directory.glob("*.json")):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and record.get("status"):
+            records.append(record)
+    return records
+
+
+def outbox_counts(agentlab: Path) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for record in read_outbox(agentlab):
+        status = str(record.get("status"))
+        counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
 def main(argv: list[str]) -> int:
     as_json = "--json" in argv
     root = repo_root()
@@ -240,7 +263,7 @@ def main(argv: list[str]) -> int:
                 wt_state = "clean"
             elif all(
                 line.startswith(("?? .agentlab/repro/", "?? .agentlab/decisions/", "?? .agentlab/tickets/",
-                                 "?? .agentlab/candidates/", "?? .agentlab/sources/"))
+                                 "?? .agentlab/candidates/", "?? .agentlab/sources/", "?? .agentlab/outbox/"))
                 for line in lines
             ):
                 wt_state = "repro"
@@ -271,6 +294,8 @@ def main(argv: list[str]) -> int:
             if item not in rfcs_pending:
                 rfcs_pending.append(item)
 
+    outbox = outbox_counts(agentlab)
+
     if as_json:
         json.dump({
             "repo": str(root),
@@ -278,6 +303,7 @@ def main(argv: list[str]) -> int:
             "mode": mode,
             "workstreams": rows,
             "pending_rfcs": [{"file": name, "status": status} for name, status in rfcs_pending],
+            "outbox": outbox,
         }, sys.stdout, indent=2, ensure_ascii=False)
         print()
         return 0
@@ -316,6 +342,13 @@ def main(argv: list[str]) -> int:
             print(f"  {row['workstream']:<14}{row['log']}")
             if row["log_error"]:
                 print(f"                {row['log_error']}")
+        print()
+
+    if outbox:
+        print("Outbox: " + " ".join(f"{k}={v}" for k, v in sorted(outbox.items())))
+        failed = [r for r in read_outbox(agentlab) if r.get("status") == "failed"]
+        for record in failed:
+            print(f"  {record.get('id')}  {record.get('last_error', '')}")
         print()
 
     if rfcs_pending:

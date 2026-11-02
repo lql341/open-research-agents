@@ -103,6 +103,7 @@ agentlab - run Pi-based collaborative workstreams in a target repository
   agentlab decide <id> [--ack|--approve|--reject] [--note TEXT]
   agentlab ticket <new|list|show|authorize|reject|set|revalidate|resume> ...
   agentlab source github <poll|status> [--repo OWNER/NAME] [--input FILE]
+  agentlab outbox <add|list|show|send|withdraw> ...  durable replies (write before send)
   agentlab preflight <workstream>
   agentlab run <workstream> [extra...]        start a worker (mode comes from .agentlab/target.env)
       --detach                                run it in the background; follow with tail/status
@@ -126,6 +127,7 @@ Per-command help:
   agentlab source github poll --help
   agentlab inbox --help
   agentlab decisions --help
+  agentlab outbox --help
 
 Environment:
   AGENTLAB_CONFIG   config file (default: ${XDG_CONFIG_HOME:-$HOME/.config}/agentlab/config.toml)
@@ -209,6 +211,13 @@ case "$cmd" in
     [ -n "$PYTHON" ] || { echo "agentlab: python3 (or python) is required for 'decisions'" >&2; exit 2; }
     with_profile
     exec "$PYTHON" "$AGENTLAB/scripts/inbox.py" decisions "$@"
+    ;;
+
+  outbox)
+    has_agentlab
+    [ -n "$PYTHON" ] || { echo "agentlab: python3 (or python) is required for 'outbox'" >&2; exit 2; }
+    with_profile
+    exec "$PYTHON" "$AGENTLAB/scripts/outbox.py" "$@"
     ;;
 
   ticket)

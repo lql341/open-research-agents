@@ -2,7 +2,7 @@
 
 # Living TODO
 
-Updated: 2026-11-03
+Updated: 2026-11-04
 
 This is the short-term handoff for the platform repository. The long-term plan is
 [`IMPLEMENTATION_PLAN.md`](../IMPLEMENTATION_PLAN.md). This page records what is
@@ -11,7 +11,7 @@ being worked on now, what comes next, and what is explicitly undecided.
 ## Baseline
 
 ```text
-platform        main, 113 smoke checks / 27 harness checks
+platform        main, 137 smoke checks / 27 harness checks
 target          OneFLOW (local dev), .agentlab installed
 source identity lql341-agent through gh-agent
 human identity  lql341 (requester and approver)
@@ -43,22 +43,39 @@ Notes from the implementation:
   `--input` fixtures, which stay offline and reproducible.
 - Items without a timestamp survive `inbox --since` rather than being dropped.
 
-Acceptance: met by the smoke suite (113 checks) — repeat polls do not duplicate a
+Acceptance: met by the smoke suite — repeat polls do not duplicate a
 candidate, a rate-limited poll keeps the previous counts and `last_ok` while
 exiting non-zero, and inbox filters return the same items as `--json`.
 
-## Next — v0.5 Outbox and Channel
+## Next — v0.5 Outbox and Channel (done)
 
-- [ ] Durable outbox under `.agentlab/outbox/` (or SQLite if the volume justifies it).
-- [ ] One Channel: GitHub issue/PR comments through `GITHUB_CLI`.
-- [ ] Receipts: sent, failed, retrying, withdrawn; retry with backoff.
-- [ ] One reply per ticket/thread unless a new decision explicitly asks for another.
-- [ ] No auto-merge, no unsolicited comments, no human-identity posting.
+- [x] Durable outbox under `.agentlab/outbox/` (JSON records; the volume does not
+      justify SQLite yet).
+- [x] One Channel: GitHub issue/PR comments through `GITHUB_CLI`.
+- [x] Receipts: sent, failed, retrying, withdrawn; retry with backoff.
+- [x] One reply per ticket/thread unless a new decision explicitly asks for another
+      (`--force` after a new decision).
+- [x] No auto-merge, no unsolicited comments, no human-identity posting.
 
-Acceptance: a reply is sent once; a retry does not duplicate the comment; a failed
-send is visible in `inbox`/`status`.
+Implementation notes:
 
-## Then — v0.6 Ticket execution
+- `.agentlab/outbox/<id>.json` with `status`, `attempts`, `next_attempt_at`,
+  `receipt`, `last_error`; ids are `ob-<ticket>-<body hash>` so re-adding the same
+  body is idempotent.
+- Write before send: `queued -> sending -> sent`, so a crash mid-send is visible
+  and recoverable.
+- Retry recovery reads the thread's comments first; a POST that succeeded without
+  a recorded receipt is adopted instead of duplicated.
+- Approving a candidate now copies the thread (`repo`, `number`, `url`) onto the
+  ticket; `outbox add` refuses a ticket with no thread.
+- Failed sends are inbox items `outbox:<id>` (`ATTENTION_OUTBOX_FAILED`) and show
+  in `agentlab status` (`outbox=` counts plus each error).
+
+Acceptance: met by the smoke suite — a reply is sent once, a retry does not
+duplicate the comment, a failed send is visible in `inbox`/`status`, and a
+withdrawn record is never sent.
+
+## Then — v0.6 Ticket execution (next)
 
 - [ ] `agentlab run <ws> --ticket <id>` validates the ticket, sets it `running`,
       and passes the ticket id to the worker.
@@ -117,6 +134,8 @@ update this page. Do not start v0.5 before v0.4.1 acceptance.
 - v0.4 GitHub Source in observe mode; agent account through `gh-agent`.
 - v0.4.1 source/inbox hardening: pagination, rate limits, poll health, one
   candidate per thread, inbox filters, `agentlab decisions`.
+- v0.5 durable outbox: write-before-send, GitHub comment channel, receipts,
+  backoff retries without duplicate comments, withdraw, failure visibility.
 - Installer creates `tickets/candidates/sources/decisions`; `update` merges missing
   env keys without overwriting values.
 - One-command attention demo (`scripts/demo-attention.sh`).

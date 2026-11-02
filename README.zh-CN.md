@@ -117,10 +117,12 @@ agentlab uninstall                          从当前仓库移除 .agentlab
 agentlab doctor                             检查 Pi、profile、guard 和目标仓库
 agentlab config                             显示解析后的配置
 agentlab status [--json]                    workstream、报告、门禁、待决 RFC
-agentlab inbox [--all] [--json]             注意力收件箱：只显示需要人的条目
+agentlab inbox [--category L] [--since D]  注意力收件箱：只显示需要人的条目
+agentlab decisions [--kind K] [--since D]  已记录的决定（只读）
 agentlab decide <id> [--ack|--approve|--reject] [--note TEXT]
 agentlab ticket <new|list|show|authorize|reject|set|revalidate|resume> ...
 agentlab source github <poll|status> [--repo OWNER/NAME] [--input FILE]
+agentlab outbox <add|list|show|send|withdraw>  持久化回复与 receipt
 agentlab preflight <ws>
 agentlab run <ws> [--detach] [extra...]
 agentlab gate <ws> [--here]                 默认在 worker 工作树中运行
@@ -135,7 +137,7 @@ agentlab clean <ws...>                      删除工作树，保留分支和日
 ## 平台测试
 
 ```bash
-bash tests/platform_smoke.sh        # 113 项：脚本、CLI、安装生命周期、session guard
+bash tests/platform_smoke.sh        # 137 项：脚本、CLI、安装生命周期、session guard、outbox
 bash scripts/validate-harness.sh    # 27 项：完整门禁闭环，不调用模型
 bash scripts/demo-attention.sh      # 一条命令的注意力演示：candidate -> inbox -> ticket
 ```
