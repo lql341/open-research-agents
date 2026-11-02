@@ -49,6 +49,7 @@ targets/<target>/
 | `BUILD_FILE` | 否 | 构建入口文件（默认 `CMakeLists.txt`） |
 | `GITHUB_CLI` | 否 | GitHub Source 使用的 CLI（默认 `gh`）；应指向 agent 账号 wrapper，而不是真人账号 |
 | `GITHUB_REPOSITORY` | 否 | 将 GitHub 通知过滤到 `owner/name`；默认使用 `<GITHUB_CLI> repo view` |
+| `TICKET_REQUIRED` | 否 | `1` 时 `agentlab run <ws>` 必须带 `--ticket`；默认 `0` 保持手动 workstream 流程 |
 
 允许其他 key；平台会忽略未知 key。target 自己的验证脚本可以读取 target 特有变量。
 
@@ -65,6 +66,7 @@ ATTENTION_WORKER_FAILURE=pending
 ATTENTION_TICKET=pending
 ATTENTION_TICKET_REVIEW=review
 ATTENTION_CANDIDATE=pending
+ATTENTION_OUTBOX_FAILED=pending
 ```
 
 示例：

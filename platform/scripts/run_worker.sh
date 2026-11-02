@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Usage (inside target repo main checkout): run_worker.sh <workstream> [extra instruction...]
 # Env: PI_BIN (default pi), PI_ARGS, PI_SESSION=0 for --no-session,
-#      WT_ROOT, BASE_REF, SKIP_PREFLIGHT=1, AGENTLAB_MODE=audit|worker
+#      WT_ROOT, BASE_REF, SKIP_PREFLIGHT=1, AGENTLAB_MODE=audit|worker,
+#      AGENTLAB_TICKET=<id> to run one ticket (start/finish are recorded),
+#      TICKET_REQUIRED=1 to refuse a run without a ticket (default 0)
 set -uo pipefail
 SELF="${BASH_SOURCE[0]}"
 PLATFORM="$(cd "$(dirname "$SELF")" && pwd)"
@@ -19,6 +21,29 @@ source .agentlab/domain.env
 TARGET="${TARGET:-target}"
 MODE="${AGENTLAB_MODE:-worker}"
 BASE="${BASE_REF:-main}"
+TICKET="${AGENTLAB_TICKET:-}"
+# A ticket scopes the session (and therefore the resume history) to one task.
+SESSION_KEY="$MODULE"
+[ -n "$TICKET" ] && SESSION_KEY="$MODULE-$TICKET"
+
+if [ -z "$TICKET" ] && [ "${TICKET_REQUIRED:-0}" = "1" ]; then
+  echo "run_worker: this target requires a ticket; use: agentlab run $MODULE --ticket <id>" >&2
+  echo "run_worker: list tickets with: agentlab ticket list" >&2
+  exit 5
+fi
+TICKET_RUN="${PYTHON:-$(command -v python3 || command -v python || true)}"
+TICKET_TOOL="$(cd "$PLATFORM/../.." && pwd)/scripts/ticket_run.py"
+# The ledger lives in the main checkout; the worktree only holds code.
+ticket_tool() { ( cd "$ROOT" && "$TICKET_RUN" "$TICKET_TOOL" "$@" ); }
+
+# Refuse an unauthorized or stale ticket before preflight or a worktree exists.
+if [ -n "$TICKET" ]; then
+  [ -n "$TICKET_RUN" ] || { echo "run_worker: python3 is required for --ticket" >&2; exit 2; }
+  ticket_tool check --ticket "$TICKET" --workstream "$MODULE" || {
+    echo "run_worker: ticket $TICKET refused; nothing was started" >&2
+    exit 3
+  }
+fi
 
 if [ "${SKIP_PREFLIGHT:-0}" != "1" ]; then
   "$PLATFORM/preflight.sh" "$MODULE" || { echo "run_worker: preflight failed"; exit 1; }
@@ -81,14 +106,18 @@ PROMPT_EOF
 )
 fi
 
+if [ -n "$TICKET" ]; then PROMPT="$PROMPT
+
+本任务对应 ticket \`${TICKET}\`（查看：agentlab ticket show ${TICKET}）。只处理这个 ticket 的范围；ticket 状态由平台在运行结束时更新，不要自己改 ticket 或 .agentlab/tickets/。"; fi
+
 if [ -n "$EXTRA" ]; then PROMPT="$PROMPT
 $EXTRA"; fi
 
 SESS_DIR="$WT_ROOT/sessions"
 mkdir -p "$SESS_DIR" "$WT_ROOT/logs"
 if [ "${AGENTLAB_RESET_SESSION:-0}" = "1" ]; then
-  rm -f "$SESS_DIR"/*"agentlab-$MODULE"*.jsonl
-  echo "run_worker: cleared the $MODULE session history"
+  rm -f "$SESS_DIR"/*"agentlab-$SESSION_KEY"*.jsonl
+  echo "run_worker: cleared the $SESSION_KEY session history"
 fi
 
 # A resumed Session keeps the model recorded in its history. If that model is no
@@ -98,7 +127,7 @@ fi
 model_of_session() {
   local python_bin="${PYTHON:-python3}"
   command -v "$python_bin" >/dev/null 2>&1 || return 0
-  "$python_bin" - "$SESS_DIR" "agentlab-$MODULE" <<'PY2'
+  "$python_bin" - "$SESS_DIR" "agentlab-$SESSION_KEY" <<'PY2'
 import glob, json, os, sys
 directory, prefix = sys.argv[1], sys.argv[2]
 files = sorted(glob.glob(os.path.join(directory, "*%s*.jsonl" % prefix)), key=os.path.getmtime)
@@ -130,7 +159,7 @@ if [ -n "$pinned" ]; then
     echo "run_worker: the $MODULE session is pinned to an unavailable model: $pinned_provider/$pinned_model" >&2
     echo "run_worker: available models:" >&2
     printf '%s\n' "$available" | head -10 | sed 's/^/    /' >&2
-    echo "run_worker: fix it with: agentlab run $MODULE --reset-session" >&2
+    echo "run_worker: fix it with: agentlab run $MODULE --reset-session$([ -n "$TICKET" ] && echo " --ticket $TICKET")" >&2
     echo "run_worker: or set a default in ${PI_CODING_AGENT_DIR:-~/.pi/agent}/settings.json" >&2
     exit 3
   fi
@@ -151,7 +180,7 @@ if [ "${AGENTLAB_DETACH:-0}" = "1" ] && [ "${AGENTLAB_DETACHED:-0}" != "1" ]; th
       exit 4
     fi
   fi
-  DLOG="$WT_ROOT/logs/$MODULE-detached-$(date -u +%Y%m%dT%H%M%SZ).log"
+  DLOG="$WT_ROOT/logs/$SESSION_KEY-detached-$(date -u +%Y%m%dT%H%M%SZ).log"
   AGENTLAB_DETACHED=1 AGENTLAB_ROOT="$ROOT" AGENTLAB_WT_ROOT="$WT_ROOT" \
     nohup bash "$SELF" "$MODULE" "$EXTRA" >"$DLOG" 2>&1 &
   echo $! > "$PID_FILE"
@@ -168,12 +197,12 @@ if [ "${AGENTLAB_DETACHED:-0}" = "1" ]; then PID_FILE="$RUN_DIR/$MODULE.pid"; fi
 cleanup_pid() { [ -n "$PID_FILE" ] && rm -f "$PID_FILE"; }
 trap cleanup_pid EXIT
 
-LOG="$WT_ROOT/logs/$MODULE-$(date -u +%Y%m%dT%H%M%SZ).log"
+LOG="$WT_ROOT/logs/$SESSION_KEY-$(date -u +%Y%m%dT%H%M%SZ).log"
 GUARD=(-e "$(cd "$PLATFORM/.." && pwd)/extensions/guard.ts")
 if [ "${PI_SESSION:-1}" = "0" ]; then
   SESSION_ARGS=(--no-session)
 else
-  SESSION_ARGS=(--session-id "agentlab-$MODULE" --session-dir "$WT_ROOT/sessions" --name "agentlab-$MODULE")
+  SESSION_ARGS=(--session-id "agentlab-$SESSION_KEY" --session-dir "$WT_ROOT/sessions" --name "agentlab-$SESSION_KEY")
 fi
 
 report_state() {
@@ -197,12 +226,33 @@ on_signal() {
   trap - INT TERM
   echo >&2
   echo "run_worker: interrupted" >&2
+  finish_ticket 130
   report_state >&2
   exit 130
 }
 trap on_signal INT TERM
 
-echo "run_worker: mode=$MODE workstream=$MODULE branch=$BRANCH worktree=$WT"
+if [ -n "$TICKET" ]; then
+  [ -n "$TICKET_RUN" ] || { echo "run_worker: python3 is required for --ticket" >&2; exit 2; }
+  ticket_tool start \
+    --ticket "$TICKET" --workstream "$MODULE" || {
+    echo "run_worker: ticket $TICKET refused; the worker was not started" >&2
+    exit 3
+  }
+fi
+
+finish_ticket() {
+  local code="$1"
+  [ -n "$TICKET" ] && [ -n "$TICKET_RUN" ] || return 0
+  ticket_tool finish \
+    --ticket "$TICKET" --workstream "$MODULE" --rc "$code" \
+    --commit "$(git rev-parse HEAD 2>/dev/null || echo none)" \
+    --log "$LOG" --session "agentlab-$SESSION_KEY" >&2 || \
+    echo "run_worker: could not record the ticket outcome; see: agentlab ticket show $TICKET" >&2
+  return 0
+}
+
+echo "run_worker: mode=$MODE workstream=$MODULE branch=$BRANCH worktree=$WT$([ -n "$TICKET" ] && echo " ticket=$TICKET")"
 echo "run_worker: log=$LOG"
 set +e
 # shellcheck disable=SC2086
@@ -220,5 +270,6 @@ fi
 "$PLATFORM/scope_check.sh" "$MODULE" "$BASE" || rc=1
 
 echo "run_worker: exit=$rc head=$(git rev-parse --short HEAD 2>/dev/null || echo none)"
+finish_ticket "$rc"
 if [ $rc -ne 0 ]; then report_state >&2; fi
 exit $rc

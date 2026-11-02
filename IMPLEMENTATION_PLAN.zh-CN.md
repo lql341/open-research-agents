@@ -532,7 +532,7 @@ v0.1 的协作是**异步的**：worker 通过 `TASKS.md`、`contracts/`、`RFC/
 
 - Pi worker 在独立工作树和会话中运行；scope、门禁、报告、repro 已打通。
 - OneFLOW target 处于 audit 模式；两个只读审计已完成。
-- 平台和 target pack；137 项 smoke 检查和 27 项 harness 检查。
+- 平台和 target pack；163 项 smoke 检查和 27 项 harness 检查。
 
 局限：仍由人决定什么进入注意力；没有 Source、Mandate、Ticket、Outbox 或注意力视图。
 
@@ -622,7 +622,7 @@ JSON 一致。
 当前实现：`agentlab outbox add/list/show/send/withdraw`、`.agentlab/outbox/<id>.json`、
 通过 `GITHUB_CLI` 的一个 GitHub 评论 Channel。见 [`docs/usage.zh-CN.md`](docs/usage.zh-CN.md)。
 
-### v0.6 — Ticket 执行语义对齐（下一个）
+### v0.6 — Ticket 执行语义对齐（已实现）
 
 目标：在 solo 场景重要的地方对齐 dsh-superagent 的执行语义。
 
@@ -632,6 +632,12 @@ JSON 一致。
 - 后台工作和长时间任务限制。
 
 验收：ticket 在重启后仍存在；follow-up 能恢复；被停止的 ticket 不接收自动输入。
+
+当前实现：`agentlab run <ws> --ticket <id>` 配合 `ticket_run.py check|start|finish`、
+ticket 上的 `runs[]`、每 ticket session（`agentlab-<ws>-<ticket>`）与 `TICKET_REQUIRED`。
+session 按 ticket 划分；工作树与分支仍按 workstream，因为 gate、scope 与 integration
+以 workstream 为键。ticket 线程上的订阅仍需人工触发 follow-up。见
+[`docs/usage.zh-CN.md`](docs/usage.zh-CN.md)。
 
 ### v0.7 — 多 target 与注意力视图
 

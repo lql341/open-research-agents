@@ -290,6 +290,28 @@ ticket/thread: a second one needs a new decision and `--force`. Threads come fro
 the approved candidate; a ticket without a thread is never replied to. Failed
 sends appear in `agentlab status` and as an inbox item `outbox:<id>`.
 
+### 4.11 Ticket runs
+
+A ticket can drive a run directly:
+
+```bash
+agentlab ticket authorize <id>
+agentlab run <ws> --ticket <id>
+agentlab ticket show <id>
+```
+
+`run --ticket` refuses a ticket that belongs to another workstream, is stale after a
+policy change, or is not authorized; a refusal creates no worktree and changes
+nothing. After the worker exits the ticket moves to `review` on success and
+`blocked` on failure or interruption, and the run is recorded (`commit`, `report`,
+`session`, `log`) under `runs`. The session is per ticket, so a follow-up resumes
+that task's context; the worktree and branch remain per workstream so the gate,
+scope, and integration keep working unchanged.
+
+A failed or interrupted run leaves the ticket `blocked`, which shows in the inbox as
+`ticket:<id>`; a follow-up run (`run --ticket` again, or `ticket resume`) needs no
+extra flag but does need the ticket to still be policy-current.
+
 ## 5. Run, review, integrate
 
 ```bash

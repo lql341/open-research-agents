@@ -106,8 +106,9 @@ agentlab - run Pi-based collaborative workstreams in a target repository
   agentlab outbox <add|list|show|send|withdraw> ...  durable replies (write before send)
   agentlab preflight <workstream>
   agentlab run <workstream> [extra...]        start a worker (mode comes from .agentlab/target.env)
+      --ticket <id>                           run one authorized ticket; review on success, blocked on failure
       --detach                                run it in the background; follow with tail/status
-      --reset-session                         clear that workstream's session history first
+      --reset-session                         clear that session history first (per ticket when --ticket is used)
   agentlab gate [workstream] [--mode MODE]    run the gate (audit|worker|integration|release)
       --here                                  gate the current checkout instead of the worktree
   agentlab integrate <workstream...>          merge worker branches and run the integration gate
@@ -244,22 +245,26 @@ case "$cmd" in
   run)
     AGENTLAB_RESET_SESSION=0
     AGENTLAB_DETACH=0
+    AGENTLAB_TICKET=""
     run_args=()
     while [ $# -gt 0 ]; do
       case "$1" in
         --reset-session|--new-session) AGENTLAB_RESET_SESSION=1; shift ;;
         --detach|--background) AGENTLAB_DETACH=1; shift ;;
+        --ticket) [ -n "${2:-}" ] || { echo "agentlab: --ticket needs a value" >&2; exit 2; }
+                  AGENTLAB_TICKET="$2"; shift 2 ;;
+        --ticket=*) AGENTLAB_TICKET="${1#--ticket=}"; shift ;;
         --) shift; while [ $# -gt 0 ]; do run_args+=("$1"); shift; done ;;
         *) run_args+=("$1"); shift ;;
       esac
     done
     [ ${#run_args[@]} -ge 1 ] || {
-      echo "usage: agentlab run <workstream> [--detach] [--reset-session] [extra...]" >&2
+      echo "usage: agentlab run <workstream> [--ticket <id>] [--detach] [--reset-session] [extra...]" >&2
       exit 2
     }
     has_agentlab
     with_profile
-    export AGENTLAB_RESET_SESSION AGENTLAB_DETACH
+    export AGENTLAB_RESET_SESSION AGENTLAB_DETACH AGENTLAB_TICKET
     exec "$AGENTLAB/platform/scripts/run_worker.sh" "${run_args[@]}"
     ;;
 

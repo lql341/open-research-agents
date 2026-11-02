@@ -84,6 +84,7 @@ ATTENTION_WORKER_FAILURE=pending
 ATTENTION_TICKET=pending
 ATTENTION_TICKET_REVIEW=review
 ATTENTION_CANDIDATE=pending
+ATTENTION_OUTBOX_FAILED=pending
 ```
 
 `pending` 优先显示，其次是 `review`；`fyi` 默认隐藏，使用 `--all` 显示。
@@ -136,6 +137,32 @@ proposed/authorized/running -> stale -> authorized
 ```
 
 `agentlab decide ticket:<id> --ack` 会被拒绝：ticket 必须明确批准或拒绝。
+
+### 3.2.1 Ticket 执行（v0.6）
+
+```bash
+agentlab ticket authorize <id>
+agentlab run <ws> --ticket <id>
+```
+
+`run --ticket` 会先校验 ticket：
+
+- ticket 必须属于 `<ws>`；
+- `policy_version` 必须仍然一致，否则以 stale 拒绝（`agentlab ticket revalidate`
+  负责记录 stale，`agentlab ticket authorize` 才能解除）；
+- 状态必须是 `authorized`、`running`、`review`、`blocked` 或 `ended`；
+  `proposed`、`rejected`、`stopped` 会被拒绝，且拒绝时不创建工作树、不改任何状态。
+
+worker 退出后由平台更新 ticket：成功 `review`，失败或中断 `blocked`。每次运行追加到
+`runs`，记录 commit、报告路径、session 与日志；`last_run` 是最新一次。worker 不修改
+自己的 ticket。
+
+session 按 ticket 划分（`agentlab-<ws>-<ticket>`），因此 follow-up 运行恢复的是该 ticket
+的上下文，不会串到别的 ticket。工作树与分支仍按 workstream（`agentlab/<ws>`），因为 gate、
+scope 检查与 integration 都以 workstream 为键；ticket 约束的是对话与账本，而不是检出。
+
+`.agentlab/target.env` 中 `TICKET_REQUIRED=1` 时，`agentlab run <ws>` 必须带 `--ticket`。
+默认 `0`，手动 workstream 流程保持不变。
 
 ## 3.3 GitHub Source（v0.4）
 

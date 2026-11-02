@@ -87,6 +87,7 @@ ATTENTION_WORKER_FAILURE=pending
 ATTENTION_TICKET=pending
 ATTENTION_TICKET_REVIEW=review
 ATTENTION_CANDIDATE=pending
+ATTENTION_OUTBOX_FAILED=pending
 ```
 
 `pending` is shown first, then `review`; `fyi` is hidden unless `--all` is used.
@@ -145,6 +146,37 @@ any non-terminal -> stopped | rejected
 
 `agentlab decide ticket:<id> --ack` is refused: a ticket requires an explicit
 approval or rejection.
+
+### 3.2.1 Ticket execution (v0.6)
+
+```bash
+agentlab ticket authorize <id>
+agentlab run <ws> --ticket <id>
+```
+
+`run --ticket` validates the ticket before anything else:
+
+- the ticket must belong to `<ws>`;
+- its `policy_version` must still match, otherwise it refuses as stale
+  (`agentlab ticket revalidate` records the staleness; `agentlab ticket authorize`
+  is what clears it);
+- it must be `authorized`, `running`, `review`, `blocked`, or `ended`. A
+  `proposed`, `rejected`, or `stopped` ticket is refused, and a refusal creates no
+  worktree and changes nothing.
+
+When the worker exits, the platform moves the ticket: `review` on success,
+`blocked` on failure or interruption. Each run is appended to `runs` with the
+commit, the report path, the session and the log; `last_run` is the newest one.
+The worker never edits its own ticket.
+
+The session is per ticket (`agentlab-<ws>-<ticket>`), so a follow-up run resumes
+that ticket's history and does not inherit another ticket's context. The worktree
+and branch stay per workstream (`agentlab/<ws>`), because the gate, scope check,
+and integration are keyed by workstream; the ticket scopes the conversation and
+the ledger, not the checkout.
+
+`TICKET_REQUIRED=1` in `.agentlab/target.env` refuses `agentlab run <ws>` without
+`--ticket`. The default `0` keeps the manual workstream flow unchanged.
 
 ## 3.3 GitHub source (v0.4)
 

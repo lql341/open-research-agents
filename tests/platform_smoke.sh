@@ -648,6 +648,129 @@ assert len([l for l in open(os.environ['OUTBOX_LOG']).read().splitlines() if l.s
 PYTEST
 rm -rf "$OUTBOX"
 
+echo "== ticket execution: authorization, staleness, review/blocked, resume"
+TRUN="$TMP/ticket-run"
+export TRUN_DIR="$TRUN"
+mkdir -p "$TRUN/bin"
+cp -R "$ROOT/tests/fixtures/mini-target/." "$TRUN/"
+( cd "$TRUN" && git init -q -b main && git add -A && git commit -q -m init ) >/dev/null
+export FAKE_PI_ARGS="$TMP/fake-pi-args.txt"
+cat > "$TRUN/bin/fake-pi.sh" <<'SH'
+#!/bin/sh
+case "$1" in
+  --list-models)
+    printf 'provider  model   context  max-out\n'
+    printf 'real      good-model  1M   8K\n'
+    exit 0 ;;
+esac
+echo "$@" > "${FAKE_PI_ARGS:-/tmp/fake-pi-args.txt}"
+if [ "${FAKE_PI_COMMIT:-1}" = "1" ]; then
+  mkdir -p modules/spatial .agentlab/reports
+  echo "work by fake pi" >> modules/spatial/fake.cpp
+  printf 'status: ready\ncommit: fake\n' > .agentlab/reports/spatial.md
+  git add modules/spatial/fake.cpp .agentlab/reports/spatial.md
+  git commit -q -m "worker: fake change"
+fi
+exit "${FAKE_PI_RC:-0}"
+SH
+chmod +x "$TRUN/bin/fake-pi.sh"
+run_ticket() { ( cd "$TRUN" && WT_ROOT="$TMP/ticket-run-wt" PI_BIN="$TRUN/bin/fake-pi.sh" "$ROOT/bin/agentlab" run spatial "$@" ); }
+
+( cd "$TRUN" && "$ROOT/bin/agentlab" ticket new tr-proposed --title "not authorized" --workstream spatial >/tmp/agentlab-tr-new.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: ticket new for run"; cat /tmp/agentlab-tr-new.txt; }
+rc=0
+run_ticket --ticket tr-proposed >/tmp/agentlab-tr-proposed.log 2>&1 || rc=$?
+[ "$rc" -eq 3 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: an unauthorized ticket ran (exit $rc)"; tail -6 /tmp/agentlab-tr-proposed.log; }
+grep -q "agentlab ticket authorize tr-proposed" /tmp/agentlab-tr-proposed.log && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: no authorize hint"; }
+[ ! -d "$TMP/ticket-run-wt/spatial" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a refused ticket still created a worktree"; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: refused ticket changed state"; }
+import json, os
+t = json.load(open(os.environ['TRUN_DIR'] + '/.agentlab/tickets/tr-proposed.json'))
+assert t['status'] == 'proposed', t['status']
+assert not t.get('runs'), t.get('runs')
+PYCHECK
+
+( cd "$TRUN" && "$ROOT/bin/agentlab" ticket new tr-run --title "run me" --workstream spatial >/dev/null 2>&1 && "$ROOT/bin/agentlab" ticket authorize tr-run >/tmp/agentlab-tr-auth.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: authorize tr-run"; cat /tmp/agentlab-tr-auth.txt; }
+run_ticket --ticket tr-run >/tmp/agentlab-tr-ok.log 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: authorized ticket run"; tail -10 /tmp/agentlab-tr-ok.log; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a successful run did not produce review with a record"; }
+import json, os
+t = json.load(open(os.environ['TRUN_DIR'] + '/.agentlab/tickets/tr-run.json'))
+assert t['status'] == 'review', t['status']
+run = t['last_run']
+assert run['rc'] == 0 and run['status'] == 'review', run
+assert run['commit'] and run['commit'] != 'none', run
+assert run['session'] == 'agentlab-spatial-tr-run', run
+assert run['log'].endswith('.log'), run
+assert run['report'] == '.agentlab/reports/spatial.md', run
+assert [h['to'] for h in t['history']][-2:] == ['running', 'review'], t['history']
+assert len(t['history']) == 4, t['history']
+PYCHECK
+grep -q -- "--session-id agentlab-spatial-tr-run" "$FAKE_PI_ARGS" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: the worker did not get a per-ticket session"; cat "$FAKE_PI_ARGS"; }
+grep -q "ticket=tr-run" /tmp/agentlab-tr-ok.log && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: the run did not report its ticket"; }
+grep -q "ticket tr-run: review" /tmp/agentlab-tr-ok.log && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: the ticket outcome was not recorded"; }
+
+# A follow-up run from review keeps the same ticket and session, and appends a run.
+run_ticket --ticket tr-run >/tmp/agentlab-tr-rerun.log 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: follow-up run from review"; tail -8 /tmp/agentlab-tr-rerun.log; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: the follow-up did not append a run"; }
+import json, os
+t = json.load(open(os.environ['TRUN_DIR'] + '/.agentlab/tickets/tr-run.json'))
+assert len(t['runs']) == 2, t['runs']
+assert {r['session'] for r in t['runs']} == {'agentlab-spatial-tr-run'}, t['runs']
+assert t['status'] == 'review'
+assert [h['to'] for h in t['history']][-2:] == ['running', 'review'], t['history']
+assert [h['actor'] for h in t['history'][-2:]] == ['system', 'system'], t['history']
+PYCHECK
+
+# A worker failure blocks the ticket instead of asking for review.
+( cd "$TRUN" && "$ROOT/bin/agentlab" ticket new tr-fail --title "fail me" --workstream spatial >/dev/null 2>&1 && "$ROOT/bin/agentlab" ticket authorize tr-fail >/dev/null 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: prepare tr-fail"; }
+rc=0
+( cd "$TRUN" && WT_ROOT="$TMP/ticket-run-wt" PI_BIN="$TRUN/bin/fake-pi.sh" FAKE_PI_RC=1 "$ROOT/bin/agentlab" run spatial --ticket tr-fail ) >/tmp/agentlab-tr-fail.log 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a failing worker exited 0"; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a worker failure did not block the ticket"; }
+import json, os
+t = json.load(open(os.environ['TRUN_DIR'] + '/.agentlab/tickets/tr-fail.json'))
+assert t['status'] == 'blocked', t['status']
+assert t['last_run']['rc'] == 1, t['last_run']
+PYCHECK
+
+# A policy change makes an authorized ticket stale; a stale ticket cannot start.
+( cd "$TRUN" && "$ROOT/bin/agentlab" ticket new tr-stale --title "stale me" --workstream spatial >/dev/null 2>&1 && "$ROOT/bin/agentlab" ticket authorize tr-stale >/dev/null 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: prepare tr-stale"; }
+echo "# policy change" >> "$TRUN/.agentlab/AGENTS.md"
+rc=0
+run_ticket --ticket tr-stale >/tmp/agentlab-tr-stale.log 2>&1 || rc=$?
+[ "$rc" -eq 3 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a stale ticket started (exit $rc)"; tail -6 /tmp/agentlab-tr-stale.log; }
+grep -q "stale after a policy change" /tmp/agentlab-tr-stale.log && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: no stale diagnostic"; tail -4 /tmp/agentlab-tr-stale.log; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a stale ticket changed state or ran"; }
+import json, os
+t = json.load(open(os.environ['TRUN_DIR'] + '/.agentlab/tickets/tr-stale.json'))
+assert t['status'] == 'authorized', t['status']
+assert not t.get('runs'), t.get('runs')
+PYCHECK
+( cd "$TRUN" && "$ROOT/bin/agentlab" ticket revalidate tr-stale >/tmp/agentlab-tr-revalidate.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: revalidate tr-stale"; cat /tmp/agentlab-tr-revalidate.txt; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: revalidate did not mark the ticket stale"; }
+import json, os
+t = json.load(open(os.environ['TRUN_DIR'] + '/.agentlab/tickets/tr-stale.json'))
+assert t['status'] == 'stale', t['status']
+PYCHECK
+
+# TICKET_REQUIRED=1 refuses a manual run; the default keeps the manual flow.
+( cd "$TRUN" && printf 'TICKET_REQUIRED=1\n' >> .agentlab/target.env )
+rc=0
+run_ticket >/tmp/agentlab-tr-required.log 2>&1 || rc=$?
+[ "$rc" -eq 5 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: TICKET_REQUIRED=1 did not refuse (exit $rc)"; tail -5 /tmp/agentlab-tr-required.log; }
+grep -q -- "--ticket" /tmp/agentlab-tr-required.log && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: no --ticket hint"; }
+{ grep -v '^TICKET_REQUIRED=1$' "$TRUN/.agentlab/target.env" || true; } > "$TMP/target.env.trim"
+mv "$TMP/target.env.trim" "$TRUN/.agentlab/target.env"
+rc=0
+run_ticket >/tmp/agentlab-tr-manual.log 2>&1 || rc=$?
+[ "$rc" -eq 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: the default manual flow broke (exit $rc)"; tail -8 /tmp/agentlab-tr-manual.log; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a manual run touched a ticket"; }
+import glob, json, os
+for path in glob.glob(os.environ['TRUN_DIR'] + '/.agentlab/tickets/*.json'):
+    t = json.load(open(path))
+    assert t['status'] in ('proposed', 'review', 'blocked', 'stale'), (path, t['status'])
+PYCHECK
+rm -rf "$TRUN" "$TMP/ticket-run-wt"
+
 echo "----"
 echo "smoke: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -540,7 +540,7 @@ ships independently and leaves the previous one usable. Short-term handoff:
 
 - Pi worker in a worktree, independent session, scope, gate, report, repro.
 - OneFLOW target in audit mode; two read-only audits completed.
-- Platform and target packs; 137 smoke checks and 27 harness checks.
+- Platform and target packs; 163 smoke checks and 27 harness checks.
 
 Limitation: the human still decides what enters attention. There is no Source,
 Mandate, Ticket, Outbox, or attention view.
@@ -648,7 +648,7 @@ Current implementation: `agentlab outbox add/list/show/send/withdraw`,
 `.agentlab/outbox/<id>.json`, one GitHub comment channel through `GITHUB_CLI`. See
 [`docs/usage.md`](docs/usage.md).
 
-### v0.6 — Ticket execution parity (next)
+### v0.6 — Ticket execution parity (implemented)
 
 Goal: match dsh-superagent's execution semantics where they matter for solo work.
 
@@ -659,6 +659,13 @@ Goal: match dsh-superagent's execution semantics where they matter for solo work
 
 Acceptance: a ticket survives restart, a follow-up resumes it, and a stopped
 ticket receives no automatic input.
+
+Current implementation: `agentlab run <ws> --ticket <id>` with
+`ticket_run.py check|start|finish`, `runs[]` on the ticket, per-ticket sessions
+(`agentlab-<ws>-<ticket>`), and `TICKET_REQUIRED`. Sessions are per ticket; the
+worktree and branch stay per workstream because gate, scope, and integration are
+keyed by workstream. Ticket-thread message subscriptions are still manual (a human
+runs the follow-up). See [`docs/usage.md`](docs/usage.md).
 
 ### v0.7 — Multi-target and attention view
 

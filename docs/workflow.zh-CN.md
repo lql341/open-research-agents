@@ -268,6 +268,25 @@ outbox 先写后发，Channel 确认后记录 receipt（`comment_id`、`url`）�
 第二次需要新的决定并加 `--force`。线程来自被批准的候选；没有线程的 ticket 永不回复。
 发送失败会出现在 `agentlab status` 和收件箱条目 `outbox:<id>` 中。
 
+### 4.11 Ticket 运行
+
+ticket 可以直接驱动一次运行：
+
+```bash
+agentlab ticket authorize <id>
+agentlab run <ws> --ticket <id>
+agentlab ticket show <id>
+```
+
+`run --ticket` 会拒绝属于其它 workstream、因策略变化而 stale、或未被授权的 ticket；
+拒绝时不创建工作树、不改任何状态。worker 退出后，成功置 `review`，失败或中断置
+`blocked`，并把这次运行记录到 `runs`（`commit`、`report`、`session`、`log`）。
+session 按 ticket 划分，follow-up 恢复的是该任务的上下文；工作树与分支仍按 workstream，
+因此 gate、scope 与 integration 无需改动。
+
+失败或中断的运行会留下 `blocked` 的 ticket，在收件箱中显示为 `ticket:<id>`；
+再次运行（`run --ticket` 或 `ticket resume`）不需要额外参数，但仍要求 ticket 的策略是最新的。
+
 ## 5. 运行、审查、集成
 
 ```bash

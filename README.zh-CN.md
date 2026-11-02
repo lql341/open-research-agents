@@ -124,7 +124,7 @@ agentlab ticket <new|list|show|authorize|reject|set|revalidate|resume> ...
 agentlab source github <poll|status> [--repo OWNER/NAME] [--input FILE]
 agentlab outbox <add|list|show|send|withdraw>  持久化回复与 receipt
 agentlab preflight <ws>
-agentlab run <ws> [--detach] [extra...]
+agentlab run <ws> [--ticket <id>] [--detach] [extra...]
 agentlab gate <ws> [--here]                 默认在 worker 工作树中运行
 agentlab integrate <ws...>
 agentlab integrate-audit <ws...>
@@ -137,7 +137,7 @@ agentlab clean <ws...>                      删除工作树，保留分支和日
 ## 平台测试
 
 ```bash
-bash tests/platform_smoke.sh        # 137 项：脚本、CLI、安装生命周期、session guard、outbox
+bash tests/platform_smoke.sh        # 163 项：脚本、CLI、安装生命周期、guard、outbox、ticket 运行
 bash scripts/validate-harness.sh    # 27 项：完整门禁闭环，不调用模型
 bash scripts/demo-attention.sh      # 一条命令的注意力演示：candidate -> inbox -> ticket
 ```

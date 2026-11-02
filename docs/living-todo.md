@@ -2,7 +2,7 @@
 
 # Living TODO
 
-Updated: 2026-11-04
+Updated: 2026-11-05
 
 This is the short-term handoff for the platform repository. The long-term plan is
 [`IMPLEMENTATION_PLAN.md`](../IMPLEMENTATION_PLAN.md). This page records what is
@@ -11,7 +11,7 @@ being worked on now, what comes next, and what is explicitly undecided.
 ## Baseline
 
 ```text
-platform        main, 137 smoke checks / 27 harness checks
+platform        main, 163 smoke checks / 27 harness checks
 target          OneFLOW (local dev), .agentlab installed
 source identity lql341-agent through gh-agent
 human identity  lql341 (requester and approver)
@@ -75,18 +75,34 @@ Acceptance: met by the smoke suite — a reply is sent once, a retry does not
 duplicate the comment, a failed send is visible in `inbox`/`status`, and a
 withdrawn record is never sent.
 
-## Then — v0.6 Ticket execution (next)
+## Then — v0.6 Ticket execution (done)
 
-- [ ] `agentlab run <ws> --ticket <id>` validates the ticket, sets it `running`,
+- [x] `agentlab run <ws> --ticket <id>` validates the ticket, sets it `running`,
       and passes the ticket id to the worker.
-- [ ] After the worker exits, set the ticket `review` on success or `blocked` on
+- [x] After the worker exits, set the ticket `review` on success or `blocked` on
       failure; record the commit, report, and session.
-- [ ] Per-ticket session/workspace (instead of per-workstream) and follow-up resume.
-- [ ] Policy revalidation before resume; a stale ticket cannot start.
-- [ ] Tests: authorization refusal, stale refusal, success/failure transitions.
+- [x] Per-ticket session (instead of per-workstream) and follow-up resume.
+- [x] Policy revalidation before resume; a stale ticket cannot start.
+- [x] Tests: authorization refusal, stale refusal, success/failure transitions.
 
-Acceptance: a ticket cannot run without authorization; a stale ticket refuses to
-start; restart and follow-up resume preserve the ticket.
+Implementation notes:
+
+- `run --ticket` validates twice: `check` before preflight (so a refusal creates no
+  worktree) and `start` right before the worker launches (so nothing that can abort
+  leaves the ticket `running`). Both live in `scripts/ticket_run.py`.
+- `finish` records `runs[]` (`commit`, `report`, `session`, `log`, `rc`) and sets
+  `review`/`blocked`; an interrupt is recorded as `blocked` with `rc=130`.
+- Sessions are `agentlab-<ws>-<ticket>`; the worktree and branch stay
+  `agentlab/<ws>` because gate, scope, and integration are keyed by workstream.
+  This is the one deliberate deviation from "per-ticket workspace": a per-ticket
+  worktree would change the gate/integrate contract, which this phase forbids.
+- A stale ticket is refused without writing; `ticket revalidate` records the
+  staleness and `ticket authorize` clears it.
+- `TICKET_REQUIRED=1` opts a target in; the default `0` keeps the manual flow.
+
+Acceptance: met by the smoke suite — a ticket cannot run without authorization, a
+stale ticket refuses to start, a failed run blocks it, and a follow-up resumes the
+same ticket and session.
 
 ## Later
 
@@ -98,8 +114,8 @@ start; restart and follow-up resume preserve the ticket.
 
 1. **Outbox scope:** only results and questions, or also acknowledgements? Current
    default should be results and questions.
-2. **Ticket required for run:** v0.6 should support `TICKET_REQUIRED=0` by default,
-   then let a target opt in. Do not break the existing manual workstream flow.
+2. **Ticket required for run:** resolved in v0.6 — `TICKET_REQUIRED=0` default, a
+   target opts in with `1`; the manual workstream flow is unchanged.
 3. **Candidate actor:** GitHub notifications omit the actor. Resolve it from the
    issue/comment API only when the URL is available; otherwise keep `unknown`.
 4. **Source admission:** remain `observe` only until v0.6; no automatic ticket.
@@ -136,6 +152,8 @@ update this page. Do not start v0.5 before v0.4.1 acceptance.
   candidate per thread, inbox filters, `agentlab decisions`.
 - v0.5 durable outbox: write-before-send, GitHub comment channel, receipts,
   backoff retries without duplicate comments, withdraw, failure visibility.
+- v0.6 ticket execution: `run --ticket`, authorization and staleness refusals,
+  review/blocked transitions, per-ticket sessions, run records, `TICKET_REQUIRED`.
 - Installer creates `tickets/candidates/sources/decisions`; `update` merges missing
   env keys without overwriting values.
 - One-command attention demo (`scripts/demo-attention.sh`).
