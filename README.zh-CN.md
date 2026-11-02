@@ -43,7 +43,7 @@ tests/fixtures/         平台 smoke test 使用的小型夹具
 | [`platform/docs/domain-pack-spec.zh-CN.md`](platform/docs/domain-pack-spec.zh-CN.md) | 人 | domain pack 规范 |
 | [`platform/docs/governance.zh-CN.md`](platform/docs/governance.zh-CN.md) | 人 | 授权模型与当前强制程度 |
 | [`platform/docs/verification.zh-CN.md`](platform/docs/verification.zh-CN.md) | 人 | 门禁分层与退出码 |
-| [`docs/living-todo.zh-CN.md`](docs/living-todo.zh-CN.md) | 人 | 短期交接：现在、下一步、待决问题 |
+| [`docs/living-todo.zh-CN.md`](docs/living-todo.zh-CN.md) | 人 | 短期交接：状态、下一步、待决问题 |
 | [`IMPLEMENTATION_PLAN.zh-CN.md`](IMPLEMENTATION_PLAN.zh-CN.md) | 人 | 持续更新的路线图与设计记录 |
 
 ### 完整示例 target

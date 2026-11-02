@@ -2,9 +2,9 @@
 
 # Living TODO
 
-Updated: 2026-11-06
+Updated: 2026-11-07
 
-This is the short-term handoff for the platform repository. The long-term plan is
+Short-term handoff for the platform repository. The long-term plan is
 [`IMPLEMENTATION_PLAN.md`](../IMPLEMENTATION_PLAN.md). This page records what is
 being worked on now, what comes next, and what is explicitly undecided.
 
@@ -17,114 +17,77 @@ source identity lql341-agent through gh-agent
 human identity  lql341 (requester and approver)
 ```
 
-## Now — v0.4.1 source and inbox hardening (done)
+## Status — nothing in flight
 
-Goal: make the attention loop reliable enough for daily use before adding outbound
-communication. All six items landed with smoke coverage; the next phase is v0.5.
+Everything planned through v0.7 is shipped and covered by tests (16/16 checkboxes
+closed). There is no open implementation task. Pick this repository up again for
+**evaluation**, not for more features: the next milestone is gated on measured
+evidence, not on code.
 
-- [x] Source pagination and rate-limit handling: more than 100 notifications,
-      HTTP 403/429, and partial failure. Keep the last successful poll.
-- [x] Candidate detail: resolve the actor when possible, keep thread/subject
-      identifiers, and avoid creating a new candidate for a trivial update.
-- [x] Candidate health: record last error, consecutive failures, and last
-      successful poll in `sources/github.json`; surface it in `source status`.
-- [x] Inbox filters: `--category`, `--since`, and `--json` output that includes
-      decisions and ticket ids. Keep `fyi` hidden by default.
-- [x] Decision audit: a read-only `agentlab decisions` view over
-      `.agentlab/decisions/`; no new state.
-- [x] Tests: pagination, 429, candidate update, decision listing.
+## Next up (in this order)
 
-Notes from the implementation:
+1. **Decide open question #4 — source admission after v0.6.** Recommendation: keep
+   the source in `observe` mode (candidates need a human approval) until there are
+   real numbers. Changing this is a policy decision, not a code change.
+2. **Run the loop for real on OneFLOW for 1–2 weeks** without adding features:
 
-- Candidate ids are now `gh-<thread id>` (previously `gh-<thread>-<timestamp>`),
-  so old candidate files are not reused; delete them or re-poll.
-- `--limit` now means "stop after N notifications" and defaults to no limit.
-- Actor resolution uses one `gh api` call per changed issue/PR and is skipped for
-  `--input` fixtures, which stay offline and reproducible.
-- Items without a timestamp survive `inbox --since` rather than being dropped.
+   ```bash
+   cd ~/OneFLOW
+   agentlab source github status         # health of the last poll
+   agentlab source github poll           # candidates only, nothing else
+   agentlab inbox                        # what needs a human today
+   agentlab decisions                    # what was already decided
+   agentlab ticket list --json
+   agentlab status
+   ```
 
-Acceptance: met by the smoke suite — repeat polls do not duplicate a
-candidate, a rate-limited poll keeps the previous counts and `last_ok` while
-exiting non-zero, and inbox filters return the same items as `--json`.
+   Each approved candidate becomes a ticket (`agentlab decide candidate:<id>
+   --approve --workstream <ws>`), runs with `agentlab run <ws> --ticket <id>`, and
+   replies through `agentlab outbox add` → `agentlab outbox send`.
+3. **Write the numbers down** (candidates/day, approve/reject ratio, how many
+   candidates were noise, how often a retry or a stale ticket was needed). Keep
+   them in a short note, not in this page.
+4. **Only then design v0.8** (campaign, budget, auto-accept) against those numbers.
+   Do not implement auto-accept before the precision of the observe-mode rules is
+   measured and accepted by a human.
 
-## Next — v0.5 Outbox and Channel (done)
+## Done (with evidence)
 
-- [x] Durable outbox under `.agentlab/outbox/` (JSON records; the volume does not
-      justify SQLite yet).
-- [x] One Channel: GitHub issue/PR comments through `GITHUB_CLI`.
-- [x] Receipts: sent, failed, retrying, withdrawn; retry with backoff.
-- [x] One reply per ticket/thread unless a new decision explicitly asks for another
-      (`--force` after a new decision).
-- [x] No auto-merge, no unsolicited comments, no human-identity posting.
+| Phase | Shipped | Commit |
+|---|---|---|
+| v0.4.1 source and inbox hardening | pagination, 403/429 handling that keeps the last good poll, one candidate per thread, actor resolution, poll health, inbox `--category/--since`, read-only `agentlab decisions` | `40bf4b2` |
+| v0.5 outbox and channel | durable `.agentlab/outbox/`, write-before-send, GitHub comment channel, receipts, backoff retries without duplicates, withdraw, failures in `inbox`/`status` | `7c8f1f6` |
+| v0.6 ticket execution | `run --ticket`, authorization and staleness refusals, `review`/`blocked`, per-ticket sessions, `runs[]` records, `TICKET_REQUIRED` | `69c794d` |
+| v0.7 workspace | `agentlab targets add\|list\|remove`, `agentlab inbox --workspace`, per-target decisions, strictly read-only aggregation | `c1d013c` |
+| v0.1–v0.4 | manual worker harness/gate/report/repro, attention inbox, ticket ledger, GitHub source in observe mode | earlier history |
 
-Implementation notes:
+Details live in [`docs/usage.md`](usage.md), [`docs/workflow.md`](workflow.md), and
+the `Current implementation` line of each phase in `IMPLEMENTATION_PLAN.md`. Do not
+restate them here.
 
-- `.agentlab/outbox/<id>.json` with `status`, `attempts`, `next_attempt_at`,
-  `receipt`, `last_error`; ids are `ob-<ticket>-<body hash>` so re-adding the same
-  body is idempotent.
-- Write before send: `queued -> sending -> sent`, so a crash mid-send is visible
-  and recoverable.
-- Retry recovery reads the thread's comments first; a POST that succeeded without
-  a recorded receipt is adopted instead of duplicated.
-- Approving a candidate now copies the thread (`repo`, `number`, `url`) onto the
-  ticket; `outbox add` refuses a ticket with no thread.
-- Failed sends are inbox items `outbox:<id>` (`ATTENTION_OUTBOX_FAILED`) and show
-  in `agentlab status` (`outbox=` counts plus each error).
+Migration notes worth remembering:
 
-Acceptance: met by the smoke suite — a reply is sent once, a retry does not
-duplicate the comment, a failed send is visible in `inbox`/`status`, and a
-withdrawn record is never sent.
-
-## Then — v0.6 Ticket execution (done)
-
-- [x] `agentlab run <ws> --ticket <id>` validates the ticket, sets it `running`,
-      and passes the ticket id to the worker.
-- [x] After the worker exits, set the ticket `review` on success or `blocked` on
-      failure; record the commit, report, and session.
-- [x] Per-ticket session (instead of per-workstream) and follow-up resume.
-- [x] Policy revalidation before resume; a stale ticket cannot start.
-- [x] Tests: authorization refusal, stale refusal, success/failure transitions.
-
-Implementation notes:
-
-- `run --ticket` validates twice: `check` before preflight (so a refusal creates no
-  worktree) and `start` right before the worker launches (so nothing that can abort
-  leaves the ticket `running`). Both live in `scripts/ticket_run.py`.
-- `finish` records `runs[]` (`commit`, `report`, `session`, `log`, `rc`) and sets
-  `review`/`blocked`; an interrupt is recorded as `blocked` with `rc=130`.
-- Sessions are `agentlab-<ws>-<ticket>`; the worktree and branch stay
-  `agentlab/<ws>` because gate, scope, and integration are keyed by workstream.
-  This is the one deliberate deviation from "per-ticket workspace": a per-ticket
-  worktree would change the gate/integrate contract, which this phase forbids.
-- A stale ticket is refused without writing; `ticket revalidate` records the
-  staleness and `ticket authorize` clears it.
-- `TICKET_REQUIRED=1` opts a target in; the default `0` keeps the manual flow.
-
-Acceptance: met by the smoke suite — a ticket cannot run without authorization, a
-stale ticket refuses to start, a failed run blocks it, and a follow-up resumes the
-same ticket and session.
-
-## Later
-
-- v0.7 (done): multi-target/workspace registry and one inbox across targets.
-  `agentlab targets add|list|remove`, `agentlab inbox --workspace`, per-target
-  decisions, read-only aggregation, `AGENTLAB_TARGETS` override. The registry is a
-  plain path list outside every repository, so no target owns it and a worker in
-  one target cannot reach another.
-- v0.8 (not started): campaigns, budgets, and auto-accept only for rules whose
-  observe-mode precision is measured and accepted by a human. This stays gated on
-  evidence; the attention and authorization layers must be used daily first.
+- Candidate ids are `gh-<thread id>`; files from the timestamp-id era are not
+  reused (delete them or re-poll).
+- `source github poll --limit` means "stop after N notifications" (default: all).
+- Sessions are per ticket (`agentlab-<ws>-<ticket>`); worktrees and branches stay
+  per workstream (`agentlab/<ws>`), because gate, scope, and integration are keyed
+  by workstream.
+- `TICKET_REQUIRED` defaults to `0`; a target opts in with `1`.
 
 ## Open decisions
 
-1. **Outbox scope:** only results and questions, or also acknowledgements? Current
-   default should be results and questions.
-2. **Ticket required for run:** resolved in v0.6 — `TICKET_REQUIRED=0` default, a
-   target opts in with `1`; the manual workstream flow is unchanged.
-3. **Candidate actor:** GitHub notifications omit the actor. Resolve it from the
-   issue/comment API only when the URL is available; otherwise keep `unknown`.
-4. **Source admission:** remain `observe` only until v0.6; no automatic ticket.
-5. **Multi-target state:** resolved in v0.7 — an explicit registry file outside
+1. **Outbox scope — open.** Today replies are `--scope result|question`; an
+   acknowledgement kind does not exist. Decide before adding one: an ack is noise
+   unless a thread expects one.
+2. **Ticket required for run — resolved in v0.6.** `TICKET_REQUIRED=0` by default,
+   a target opts in.
+3. **Candidate actor — standing rule.** GitHub notifications omit the actor;
+   resolve it from the issue/PR API when the URL allows it, otherwise `unknown`.
+4. **Source admission — due.** The plan said "observe only until v0.6", and v0.6 is
+   done. Either restate "observe until measured evidence exists" (recommended) or
+   allow automatic tickets. Nothing in the code changes until this is decided.
+5. **Multi-target state — resolved in v0.7.** One explicit registry file outside
    every repository; no global scan, no per-target duplication.
 
 ## How to pick up
@@ -133,34 +96,18 @@ same ticket and session.
 cd ~/open-research-agents
 git pull --ff-only
 agentlab doctor
-bash tests/platform_smoke.sh
-bash scripts/validate-harness.sh
+bash tests/platform_smoke.sh        # expect: 192 passed, 0 failed
+bash scripts/validate-harness.sh    # expect: 27 passed, 0 failed
+bash scripts/demo-attention.sh      # end-to-end attention demo, no network
 ```
 
 Read, in order:
 
 1. `docs/workflow.md` — the current process.
-2. `IMPLEMENTATION_PLAN.md` Section 8 — the roadmap.
-3. `platform/docs/target-pack-spec.md` — target configuration.
-4. `targets/oneflow/README.md` — the current target.
+2. `docs/usage.md` — every command and its state.
+3. `IMPLEMENTATION_PLAN.md` Section 8 — the roadmap and phase acceptances.
+4. `platform/docs/target-pack-spec.md` — target configuration.
+5. `targets/oneflow/README.md` — the current target.
 
-Then pick the first unchecked item under **Now**, add a test first, implement, and
-update this page. Do not start v0.5 before v0.4.1 acceptance.
-
-## Recently done
-
-- v0.1 manual worker harness, gate, report, repro.
-- v0.2 Attention Inbox.
-- v0.3 Ticket ledger.
-- v0.4 GitHub Source in observe mode; agent account through `gh-agent`.
-- v0.4.1 source/inbox hardening: pagination, rate limits, poll health, one
-  candidate per thread, inbox filters, `agentlab decisions`.
-- v0.5 durable outbox: write-before-send, GitHub comment channel, receipts,
-  backoff retries without duplicate comments, withdraw, failure visibility.
-- v0.6 ticket execution: `run --ticket`, authorization and staleness refusals,
-  review/blocked transitions, per-ticket sessions, run records, `TICKET_REQUIRED`.
-- v0.7 workspace: `agentlab targets`, `agentlab inbox --workspace`, per-target
-  decisions, strictly read-only aggregation.
-- Installer creates `tickets/candidates/sources/decisions`; `update` merges missing
-  env keys without overwriting values.
-- One-command attention demo (`scripts/demo-attention.sh`).
+If you do start a new phase: add the test first, keep the smoke suite green, and
+update this page, `IMPLEMENTATION_PLAN.md`, and `docs/usage.md` together.
