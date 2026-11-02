@@ -2,7 +2,7 @@
 
 # Living TODO
 
-Updated: 2026-11-05
+Updated: 2026-11-06
 
 This is the short-term handoff for the platform repository. The long-term plan is
 [`IMPLEMENTATION_PLAN.md`](../IMPLEMENTATION_PLAN.md). This page records what is
@@ -11,7 +11,7 @@ being worked on now, what comes next, and what is explicitly undecided.
 ## Baseline
 
 ```text
-platform        main, 163 smoke checks / 27 harness checks
+platform        main, 192 smoke checks / 27 harness checks
 target          OneFLOW (local dev), .agentlab installed
 source identity lql341-agent through gh-agent
 human identity  lql341 (requester and approver)
@@ -106,9 +106,14 @@ same ticket and session.
 
 ## Later
 
-- v0.7: multi-target/workspace registry and one inbox across targets.
-- v0.8: campaigns, budgets, and auto-accept only for rules whose observe-mode
-  precision is measured and accepted by a human.
+- v0.7 (done): multi-target/workspace registry and one inbox across targets.
+  `agentlab targets add|list|remove`, `agentlab inbox --workspace`, per-target
+  decisions, read-only aggregation, `AGENTLAB_TARGETS` override. The registry is a
+  plain path list outside every repository, so no target owns it and a worker in
+  one target cannot reach another.
+- v0.8 (not started): campaigns, budgets, and auto-accept only for rules whose
+  observe-mode precision is measured and accepted by a human. This stays gated on
+  evidence; the attention and authorization layers must be used daily first.
 
 ## Open decisions
 
@@ -119,8 +124,8 @@ same ticket and session.
 3. **Candidate actor:** GitHub notifications omit the actor. Resolve it from the
    issue/comment API only when the URL is available; otherwise keep `unknown`.
 4. **Source admission:** remain `observe` only until v0.6; no automatic ticket.
-5. **Multi-target state:** a workspace registry is needed before one inbox can
-   aggregate targets. Do not fake it with a global scan.
+5. **Multi-target state:** resolved in v0.7 — an explicit registry file outside
+   every repository; no global scan, no per-target duplication.
 
 ## How to pick up
 
@@ -154,6 +159,8 @@ update this page. Do not start v0.5 before v0.4.1 acceptance.
   backoff retries without duplicate comments, withdraw, failure visibility.
 - v0.6 ticket execution: `run --ticket`, authorization and staleness refusals,
   review/blocked transitions, per-ticket sessions, run records, `TICKET_REQUIRED`.
+- v0.7 workspace: `agentlab targets`, `agentlab inbox --workspace`, per-target
+  decisions, strictly read-only aggregation.
 - Installer creates `tickets/candidates/sources/decisions`; `update` merges missing
   env keys without overwriting values.
 - One-command attention demo (`scripts/demo-attention.sh`).

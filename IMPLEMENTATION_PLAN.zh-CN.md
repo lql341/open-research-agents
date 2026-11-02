@@ -532,7 +532,7 @@ v0.1 的协作是**异步的**：worker 通过 `TASKS.md`、`contracts/`、`RFC/
 
 - Pi worker 在独立工作树和会话中运行；scope、门禁、报告、repro 已打通。
 - OneFLOW target 处于 audit 模式；两个只读审计已完成。
-- 平台和 target pack；163 项 smoke 检查和 27 项 harness 检查。
+- 平台和 target pack；192 项 smoke 检查和 27 项 harness 检查。
 
 局限：仍由人决定什么进入注意力；没有 Source、Mandate、Ticket、Outbox 或注意力视图。
 
@@ -639,7 +639,7 @@ session 按 ticket 划分；工作树与分支仍按 workstream，因为 gate、
 以 workstream 为键。ticket 线程上的订阅仍需人工触发 follow-up。见
 [`docs/usage.zh-CN.md`](docs/usage.zh-CN.md)。
 
-### v0.7 — 多 target 与注意力视图
+### v0.7 — 多 target 与注意力视图（已实现）
 
 目标：管理多个仓库而不放大注意力。
 
@@ -648,6 +648,11 @@ session 按 ticket 划分；工作树与分支仍按 workstream，因为 gate、
 - 可选的终端或 Web 注意力视图；不做完整活动面板。
 
 验收：两个 target 共用一个 Inbox；target A 的 worker 不能写 target B。
+
+当前实现：`agentlab targets add|list|remove`，注册表是
+`$XDG_CONFIG_HOME/agentlab/targets` 下的纯路径列表（可用 `AGENTLAB_TARGETS` 覆盖），
+外加按 target 分组、只读的 `agentlab inbox --workspace`。状态与决定仍在各自 target；
+终端视图就是收件箱本身。见 [`docs/usage.zh-CN.md`](docs/usage.zh-CN.md)。
 
 ### v0.8 — 有边界自主
 

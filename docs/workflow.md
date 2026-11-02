@@ -312,6 +312,22 @@ A failed or interrupted run leaves the ticket `blocked`, which shows in the inbo
 `ticket:<id>`; a follow-up run (`run --ticket` again, or `ticket resume`) needs no
 extra flag but does need the ticket to still be policy-current.
 
+### 4.12 Workspace
+
+One person, several targets: the registry keeps them together without multiplying
+attention.
+
+```bash
+agentlab targets add            # from inside the target
+agentlab targets list
+agentlab inbox --workspace
+```
+
+`inbox --workspace` groups by target, then by category, and is read-only for every
+target. Decisions stay local to the target they belong to; `agentlab decide` runs
+inside that repository. Nothing in target A's run, scope, or gate can reach target
+B, and the workspace view never writes.
+
 ## 5. Run, review, integrate
 
 ```bash

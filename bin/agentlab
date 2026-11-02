@@ -96,8 +96,9 @@ agentlab - run Pi-based collaborative workstreams in a target repository
   agentlab update [--no-pull]                 update the tool, then re-apply the pack to the current repo
   agentlab uninstall [--force] [--yes]        remove .agentlab from the current repo
   agentlab status [--json]                    workstream, report, gate and pending decisions
-  agentlab inbox [--all] [--json] [--category LIST] [--since DATE]
+  agentlab inbox [--all] [--json] [--category LIST] [--since DATE] [--workspace]
                                               attention inbox: only items that need a human
+  agentlab targets <add|list|remove> ...      workspace registry for one inbox across targets
   agentlab decisions [--json] [--kind KIND] [--since DATE]
                                               decisions already recorded (read-only)
   agentlab decide <id> [--ack|--approve|--reject] [--note TEXT]
@@ -129,6 +130,7 @@ Per-command help:
   agentlab inbox --help
   agentlab decisions --help
   agentlab outbox --help
+  agentlab targets --help
 
 Environment:
   AGENTLAB_CONFIG   config file (default: ${XDG_CONFIG_HOME:-$HOME/.config}/agentlab/config.toml)
@@ -136,6 +138,7 @@ Environment:
   PI_PROFILE        Pi agent dir for workers; exported as PI_CODING_AGENT_DIR
   PI_ARGS           extra Pi arguments for workers
   WT_ROOT           worker worktree root (default: <repo>-wt next to the target)
+  AGENTLAB_TARGETS  workspace registry (default: $XDG_CONFIG_HOME/agentlab/targets)
 USAGE
 }
 
@@ -194,10 +197,16 @@ case "$cmd" in
     ;;
 
   inbox)
-    has_agentlab
+    # --workspace aggregates registered targets; it does not need a local .agentlab.
+    case " $* " in *" --workspace "*) ;; *) has_agentlab ;; esac
     [ -n "$PYTHON" ] || { echo "agentlab: python3 (or python) is required for 'inbox'" >&2; exit 2; }
     with_profile
     exec "$PYTHON" "$AGENTLAB/scripts/inbox.py" inbox "$@"
+    ;;
+
+  targets)
+    [ -n "$PYTHON" ] || { echo "agentlab: python3 (or python) is required for 'targets'" >&2; exit 2; }
+    exec "$PYTHON" "$AGENTLAB/scripts/workspace.py" "$@"
     ;;
 
   decide)

@@ -269,7 +269,34 @@ Channel: GitHub issue/PR comments through `GITHUB_CLI` (the agent account).
 also an inbox item `outbox:<id>` (`ATTENTION_OUTBOX_FAILED`, default `pending`).
 There is no auto-merge and no posting as the human account.
 
-## 3.5 One-command demo
+## 3.5 Workspace: one inbox across targets (v0.7)
+
+A workspace is a list of target repositories. The registry is a plain file (one
+absolute path per line) at `$XDG_CONFIG_HOME/agentlab/targets`, outside every
+repository, so no target owns it.
+
+```bash
+agentlab targets add            # register the current repository
+agentlab targets add ~/work/OneFLOW
+agentlab targets list [--json]
+agentlab targets remove ~/work/OneFLOW
+agentlab inbox --workspace [--all] [--category L] [--since D] [--json]
+```
+
+`inbox --workspace` reads every registered target's `.agentlab/` state and groups
+the result by target, then by attention category. It is strictly read-only: it
+never writes into a target, never rewrites the registry, and skips a target that is
+missing or has no `.agentlab/domain.env` (with a warning on stderr).
+
+Decisions stay per target: `agentlab decide` runs inside that target's repository,
+and one target's decision never hides an item in another. `--json` adds `target`
+and `target_path` to every item. `AGENTLAB_TARGETS` overrides the registry path,
+which is what the platform tests use.
+
+A worker in target A cannot reach target B: the worktree, branch, scope check, and
+gate are all rooted in A, and the workspace view only reads.
+
+## 3.6 One-command demo
 
 ```bash
 bash scripts/demo-attention.sh

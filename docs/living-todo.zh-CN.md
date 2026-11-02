@@ -2,7 +2,7 @@
 
 # Living TODO
 
-更新：2026-11-05
+更新：2026-11-06
 
 本页是平台仓库的短期交接。长期计划见
 [`IMPLEMENTATION_PLAN.zh-CN.md`](../IMPLEMENTATION_PLAN.zh-CN.md)。本页记录当前在做什么、
@@ -11,7 +11,7 @@
 ## 基线
 
 ```text
-平台        main，163 项 smoke / 27 项 harness
+平台        main，192 项 smoke / 27 项 harness
 目标        OneFLOW（本地 dev），已安装 .agentlab
 Source 身份 lql341-agent，通过 gh-agent
 真人身份    lql341（请求者与审批者）
@@ -90,8 +90,12 @@ Source 身份 lql341-agent，通过 gh-agent
 
 ## 后续
 
-- v0.7：多 target/workspace 注册表，以及跨 target 的统一收件箱。
-- v0.8：Campaign、预算，以及只对 observe 模式精确度经人测量并接受的规则开放 auto-accept。
+- v0.7（已完成）：多 target/workspace 注册表与跨 target 的统一收件箱。
+  `agentlab targets add|list|remove`、`agentlab inbox --workspace`、按 target 隔离的决定、
+  只读聚合、`AGENTLAB_TARGETS` 覆盖。注册表是仓库之外的一份纯路径列表，因此不属于任何
+  target，一个 target 的 worker 也触及不到另一个。
+- v0.8（未开始）：Campaign、预算，以及只对 observe 模式精确度经人测量并接受的规则开放
+  auto-accept。这项仍以证据为前置条件：注意力与授权层需要先被日常使用。
 
 ## 待决问题
 
@@ -100,7 +104,8 @@ Source 身份 lql341-agent，通过 gh-agent
    手动 workstream 流程不受影响。
 3. **候选 actor**：GitHub notifications 不提供 actor。仅在 issue/comment API 可用时解析；否则保持 `unknown`。
 4. **Source 准入**：保持 `observe` 到 v0.6；不自动创建 ticket。
-5. **多 target 状态**：统一收件箱需要 workspace registry，不能用全局扫描伪造。
+5. **多 target 状态**：v0.7 已解决——仓库之外的一份显式注册表；不做全局扫描，
+   也不在每个 target 里复制状态。
 
 ## 如何接手
 
@@ -134,5 +139,7 @@ v0.4.1 验收前不要开始 v0.5。
   撤回、失败可见。
 - v0.6 ticket 执行：`run --ticket`、授权与 stale 拒绝、review/blocked 状态转换、
   每 ticket session、运行记录、`TICKET_REQUIRED`。
+- v0.7 workspace：`agentlab targets`、`agentlab inbox --workspace`、按 target 隔离的
+  决定、严格只读聚合。
 - 安装器创建 `tickets/candidates/sources/decisions`；`update` 补充缺失 env key，不覆盖已有值。
 - 一条命令的注意力演示（`scripts/demo-attention.sh`）。

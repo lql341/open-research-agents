@@ -127,6 +127,7 @@ agentlab decide <id> [--ack|--approve|--reject] [--note TEXT]
 agentlab ticket <new|list|show|authorize|reject|set|revalidate|resume> ...
 agentlab source github <poll|status> [--repo OWNER/NAME] [--input FILE]
 agentlab outbox <add|list|show|send|withdraw>  durable replies with receipts
+agentlab targets <add|list|remove>          workspace registry (one inbox across targets)
 agentlab preflight <ws>
 agentlab run <ws> [--ticket <id>] [--detach] [extra...]
 agentlab gate <ws> [--here]                 gate the worker worktree by default
@@ -141,7 +142,7 @@ See [`docs/usage.md`](docs/usage.md) for details.
 ## Platform tests
 
 ```bash
-bash tests/platform_smoke.sh        # 163 checks: scripts, CLI, install lifecycle, guards, outbox, ticket runs
+bash tests/platform_smoke.sh        # 192 checks: scripts, CLI, install lifecycle, guards, outbox, ticket runs, workspace
 bash scripts/validate-harness.sh    # 27 checks: full gate loop, no model calls
 bash scripts/demo-attention.sh      # one-command attention demo: candidate -> inbox -> ticket
 ```

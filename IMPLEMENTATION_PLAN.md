@@ -540,7 +540,7 @@ ships independently and leaves the previous one usable. Short-term handoff:
 
 - Pi worker in a worktree, independent session, scope, gate, report, repro.
 - OneFLOW target in audit mode; two read-only audits completed.
-- Platform and target packs; 163 smoke checks and 27 harness checks.
+- Platform and target packs; 192 smoke checks and 27 harness checks.
 
 Limitation: the human still decides what enters attention. There is no Source,
 Mandate, Ticket, Outbox, or attention view.
@@ -667,7 +667,7 @@ worktree and branch stay per workstream because gate, scope, and integration are
 keyed by workstream. Ticket-thread message subscriptions are still manual (a human
 runs the follow-up). See [`docs/usage.md`](docs/usage.md).
 
-### v0.7 — Multi-target and attention view
+### v0.7 — Multi-target and attention view (implemented)
 
 Goal: manage more than one repository without multiplying attention.
 
@@ -677,6 +677,12 @@ Goal: manage more than one repository without multiplying attention.
 
 Acceptance: two targets share one Inbox; a worker in target A cannot write to
 target B.
+
+Current implementation: `agentlab targets add|list|remove` over a plain path list at
+`$XDG_CONFIG_HOME/agentlab/targets` (override: `AGENTLAB_TARGETS`), plus
+`agentlab inbox --workspace`, which groups by target and is read-only. Decisions
+and state stay per target; the terminal view is the inbox itself. See
+[`docs/usage.md`](docs/usage.md).
 
 ### v0.8 — Bounded autonomy
 

@@ -287,6 +287,20 @@ session 按 ticket 划分，follow-up 恢复的是该任务的上下文；工作
 失败或中断的运行会留下 `blocked` 的 ticket，在收件箱中显示为 `ticket:<id>`；
 再次运行（`run --ticket` 或 `ticket resume`）不需要额外参数，但仍要求 ticket 的策略是最新的。
 
+### 4.12 Workspace
+
+一个人、多个 target：注册表把它们放在一起，但不放大注意力。
+
+```bash
+agentlab targets add            # 在 target 仓库内执行
+agentlab targets list
+agentlab inbox --workspace
+```
+
+`inbox --workspace` 先按 target 分组，再按分类显示，对所有 target 都是只读的。决定仍归属
+于各自 target，`agentlab decide` 在该仓库内执行。target A 的运行、scope 与 gate 都触及不到
+target B，workspace 视图也从不写入。
+
 ## 5. 运行、审查、集成
 
 ```bash

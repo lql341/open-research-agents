@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 import tickets
+import workspace
 
 CATEGORIES = ("pending", "review", "fyi")
 PRIORITY = {"pending": "P1", "review": "P2", "fyi": "P3"}
@@ -409,14 +410,10 @@ def filter_items(items: list[dict[str, object]], categories: list[str], since: s
     return [i for i in chosen if not str(i.get("at", "")) or parse_time(str(i["at"])) >= cutoff]
 
 
-def print_items(root: Path, policy: dict[str, str], items: list[dict[str, object]], show_all: bool) -> None:
-    shown = [i for i in items if show_all or i["category"] != "fyi"]
-    print(f"Attention Inbox — {root}")
-    print("policy: " + " ".join(f"{k}={v}" for k, v in sorted(policy.items())))
-    print()
-    if not shown:
-        print("No items need attention.")
-        return
+DECIDE_HINT = "Decide: agentlab decide <id> --ack|--approve|--reject --note \"...\""
+
+
+def print_categories(shown: list[dict[str, object]]) -> None:
     for category in CATEGORIES:
         group = [i for i in shown if i["category"] == category]
         if not group:
@@ -427,18 +424,95 @@ def print_items(root: Path, policy: dict[str, str], items: list[dict[str, object
             if item["detail"]:
                 print(f"       {item['detail']}")
         print()
-    print("Decide: agentlab decide <id> --ack|--approve|--reject --note \"...\"")
+
+
+def print_items(root: Path | str, policy: dict[str, str], items: list[dict[str, object]],
+                show_all: bool, header: bool = True, hint: bool = True) -> None:
+    shown = [i for i in items if show_all or i["category"] != "fyi"]
+    if header:
+        print(f"Attention Inbox — {root}")
+        print("policy: " + " ".join(f"{k}={v}" for k, v in sorted(policy.items())))
+        print()
+    if not shown:
+        if header:
+            print("No items need attention.")
+        return
+    print_categories(shown)
+    if hint:
+        print(DECIDE_HINT)
+
+
+def collect_workspace() -> tuple[list[dict[str, object]], dict[str, dict[str, str]], int]:
+    """Read every registered target. Read-only: the registry is never written."""
+    items: list[dict[str, object]] = []
+    policies: dict[str, dict[str, str]] = {}
+    targets = workspace.read_registry()
+    if not targets:
+        print(f"inbox: no targets registered in {workspace.registry_path()}; "
+              f"run: agentlab targets add <repo>", file=sys.stderr)
+        return items, policies, 0
+    for target in targets:
+        info = workspace.describe(target)
+        if not info["configured"]:
+            print(f"inbox: skipping {info['name']}: {info['path']} is {info['exists'] and 'not a target' or 'missing'}",
+                  file=sys.stderr)
+            continue
+        name = info["target"] or info["name"]
+        try:
+            policy, found = collect(Path(info["path"]))
+        except SystemExit as error:
+            print(f"inbox: skipping {name}: {error}", file=sys.stderr)
+            continue
+        policies[name] = policy
+        for item in found:
+            item["target"] = name
+            item["target_path"] = info["path"]
+        items.extend(found)
+    return items, policies, len(targets)
 
 
 def command_inbox(args: argparse.Namespace) -> int:
-    root = repo_root()
-    if not (root / ".agentlab" / "domain.env").is_file():
-        print("inbox: .agentlab/ not found; run: agentlab install <domain> <target> <repo>", file=sys.stderr)
-        return 2
     categories = [c.strip() for c in (args.category or "").split(",") if c.strip()]
     unknown = [c for c in categories if c not in CATEGORIES]
     if unknown:
         print(f"inbox: unknown category {unknown[0]}; expected {', '.join(CATEGORIES)}", file=sys.stderr)
+        return 2
+
+    if args.workspace:
+        items, policies, registered = collect_workspace()
+        if not registered:
+            return 2
+        items = filter_items(items, categories, args.since)
+        items.sort(key=lambda i: (str(i.get("target", "")), CATEGORIES.index(str(i["category"])), str(i["id"])))
+        if args.json:
+            json.dump({"registry": str(workspace.registry_path()), "items": items},
+                      sys.stdout, indent=2, ensure_ascii=False)
+            print()
+            return 0
+        names: list[str] = []
+        for item in items:
+            if str(item.get("target")) not in names:
+                names.append(str(item.get("target")))
+        shown = [i for i in items if args.all or i["category"] != "fyi"]
+        print(f"Attention Inbox — workspace: {registered} targets, {len(shown)} open items")
+        if not shown:
+            print()
+            print("No items need attention.")
+            return 0
+        print("Decide inside the target: cd <target> && agentlab decide <id> ...")
+        for name in names:
+            group = [i for i in shown if str(i.get("target")) == name]
+            if not group:
+                continue
+            print()
+            print(f"== {name}  {group[0].get('target_path', '')}")
+            print_items(group[0]["target_path"], policies.get(name, {}), group, True,
+                        header=False, hint=False)
+        return 0
+
+    root = repo_root()
+    if not (root / ".agentlab" / "domain.env").is_file():
+        print("inbox: .agentlab/ not found; run: agentlab install <domain> <target> <repo>", file=sys.stderr)
         return 2
     policy, items = collect(root)
     items = filter_items(items, categories, args.since)
@@ -448,6 +522,7 @@ def command_inbox(args: argparse.Namespace) -> int:
     else:
         print_items(root, policy, items, args.all)
     return 0
+
 
 
 def command_decisions(args: argparse.Namespace) -> int:
@@ -574,6 +649,8 @@ def build_parser() -> argparse.ArgumentParser:
     inbox.add_argument("--all", action="store_true", help="include fyi items")
     inbox.add_argument("--category", help="comma list: pending,review,fyi")
     inbox.add_argument("--since", help="only items at or after this date (YYYY-MM-DD or ISO)")
+    inbox.add_argument("--workspace", action="store_true",
+                       help="one inbox across every target registered with agentlab targets")
     inbox.set_defaults(func=command_inbox)
 
     history = sub.add_parser("decisions", help="list recorded decisions (read-only)")

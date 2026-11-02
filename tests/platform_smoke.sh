@@ -771,6 +771,132 @@ for path in glob.glob(os.environ['TRUN_DIR'] + '/.agentlab/tickets/*.json'):
 PYCHECK
 rm -rf "$TRUN" "$TMP/ticket-run-wt"
 
+echo "== workspace: one inbox across targets, read-only"
+WS="$TMP/ws"
+mkdir -p "$WS/a" "$WS/b" "$WS/notatarget"
+cp -R "$ROOT/tests/fixtures/mini-target/." "$WS/a/"
+cp -R "$ROOT/tests/fixtures/mini-target/." "$WS/b/"
+for repo in a b; do ( cd "$WS/$repo" && git init -q -b main && git add -A && git commit -q -m init ) >/dev/null; done
+export AGENTLAB_TARGETS="$WS/targets.txt"
+export WS_DIR="$WS"
+printf 'status: need_decision\ncommit: abc123\ndecision needed: which formulation?\n' > "$WS/a/.agentlab/reports/spatial.md"
+( cd "$WS/b" && "$ROOT/bin/agentlab" source github poll --input "$ROOT/tests/fixtures/github-notifications.json" --repo lql341/OneFLOW >/dev/null 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: workspace source poll in b"; }
+
+( cd "$WS/a" && "$ROOT/bin/agentlab" targets add >/tmp/agentlab-ws-add-a.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: targets add a"; cat /tmp/agentlab-ws-add-a.txt; }
+( cd "$WS/b" && "$ROOT/bin/agentlab" targets add >/tmp/agentlab-ws-add-b.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: targets add b"; cat /tmp/agentlab-ws-add-b.txt; }
+( cd "$WS/a" && "$ROOT/bin/agentlab" targets add >/tmp/agentlab-ws-add-dup.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a duplicate targets add was refused"; cat /tmp/agentlab-ws-add-dup.txt; }
+grep -q "already registered" /tmp/agentlab-ws-add-dup.txt && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: no duplicate diagnostic"; }
+rc=0
+( cd "$WS" && "$ROOT/bin/agentlab" targets add "$WS/notatarget" ) >/tmp/agentlab-ws-add-bad.txt 2>&1 || rc=$?
+[ "$rc" -eq 2 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a non-target was registered (exit $rc)"; }
+"$ROOT/bin/agentlab" targets list --json >/tmp/agentlab-ws-list.json 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: targets list"; cat /tmp/agentlab-ws-list.json; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: registry content"; }
+import json, os
+r = json.load(open('/tmp/agentlab-ws-list.json'))
+names = sorted(t['name'] for t in r['targets'])
+assert names == ['a', 'b'], names
+assert all(t['configured'] for t in r['targets']), r['targets']
+assert r['registry'].endswith('targets.txt'), r['registry']
+PYCHECK
+
+before_a="$(cd "$WS/a" && git status --porcelain | md5 -q 2>/dev/null || git status --porcelain | md5sum)"
+before_b="$(cd "$WS/b" && git status --porcelain | md5 -q 2>/dev/null || git status --porcelain | md5sum)"
+before_head_b="$(cd "$WS/b" && git rev-parse HEAD)"
+export HEAD_B="$before_head_b"
+before_registry="$(md5 -q "$WS/targets.txt" 2>/dev/null || md5sum "$WS/targets.txt")"
+
+( cd "$WS/a" && "$ROOT/bin/agentlab" inbox --workspace --json >/tmp/agentlab-ws-inbox.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: workspace inbox"; cat /tmp/agentlab-ws-inbox.json; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: the workspace inbox did not aggregate both targets"; }
+import json
+r = json.load(open('/tmp/agentlab-ws-inbox.json'))
+items = {i['id']: i for i in r['items']}
+assert 'report:spatial' in items, list(items)
+assert items['report:spatial']['target'] == 'a', items['report:spatial']['target']
+assert items['candidate:gh-1001']['target'] == 'b', items['candidate:gh-1001']['target']
+assert items['candidate:gh-1002']['target'] == 'b'
+assert items['candidate:gh-1001']['target_path'].endswith('/ws/b'), items['candidate:gh-1001']['target_path']
+PYCHECK
+( cd "$WS/a" && "$ROOT/bin/agentlab" inbox --workspace >/tmp/agentlab-ws-inbox.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: workspace inbox text"; cat /tmp/agentlab-ws-inbox.txt; }
+grep -q "^== a " /tmp/agentlab-ws-inbox.txt && grep -q "^== b " /tmp/agentlab-ws-inbox.txt && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: workspace output is not grouped by target"; cat /tmp/agentlab-ws-inbox.txt; }
+grep -q "report:spatial" /tmp/agentlab-ws-inbox.txt && grep -q "candidate:gh-1001" /tmp/agentlab-ws-inbox.txt && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: workspace text lost an item"; }
+
+( cd "$WS/a" && "$ROOT/bin/agentlab" inbox --workspace --category review --json >/tmp/agentlab-ws-cat.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: workspace --category"; }
+( cd "$WS/a" && "$ROOT/bin/agentlab" inbox --workspace --since 2100-01-01 --json >/tmp/agentlab-ws-since.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: workspace --since"; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: workspace filters leaked items"; }
+import json
+kinds = [i['kind'] for i in json.load(open('/tmp/agentlab-ws-cat.json'))['items']]
+assert kinds == [], kinds
+items = {i['id']: i for i in json.load(open('/tmp/agentlab-ws-since.json'))['items']}
+assert 'candidate:gh-1001' not in items, list(items)
+assert 'report:spatial' in items, list(items)  # no timestamp: kept
+PYCHECK
+
+# A decision in one target does not hide the same-looking item in another.
+( cd "$WS/a" && "$ROOT/bin/agentlab" decide report:spatial --ack --note "decided in a" >/tmp/agentlab-ws-decide.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: decide in a"; cat /tmp/agentlab-ws-decide.txt; }
+( cd "$WS/a" && "$ROOT/bin/agentlab" inbox --workspace --json >/tmp/agentlab-ws-inbox2.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: workspace inbox after decide"; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: per-target decisions are not isolated"; }
+import json, os
+ids = {i['id'] for i in json.load(open('/tmp/agentlab-ws-inbox2.json'))['items']}
+assert 'report:spatial' not in ids, ids
+assert 'candidate:gh-1001' in ids, ids
+a_decisions = os.listdir(os.environ['WS_DIR'] + '/a/.agentlab/decisions')
+b_dir = os.environ['WS_DIR'] + '/b/.agentlab/decisions'
+b_decisions = os.listdir(b_dir) if os.path.isdir(b_dir) else []
+assert len(a_decisions) == 1, a_decisions
+assert b_decisions in ([], ['.gitkeep']), b_decisions
+PYCHECK
+
+# Reading the workspace must not write into any target.
+after_a="$(cd "$WS/a" && git status --porcelain | md5 -q 2>/dev/null || git status --porcelain | md5sum)"
+after_b="$(cd "$WS/b" && git status --porcelain | md5 -q 2>/dev/null || git status --porcelain | md5sum)"
+after_head_b="$(cd "$WS/b" && git rev-parse HEAD)"
+after_registry="$(md5 -q "$WS/targets.txt" 2>/dev/null || md5sum "$WS/targets.txt")"
+[ "$before_b" = "$after_b" ] && [ "$before_head_b" = "$after_head_b" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: the workspace inbox changed target b"; }
+[ "$before_registry" = "$after_registry" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: the workspace inbox rewrote the registry"; }
+
+# A worker in a cannot commit into b.
+cat > "$WS/fake-pi.sh" <<'SH'
+#!/bin/sh
+case "$1" in --list-models) printf 'provider  model   context  max-out\n'; printf 'real      good-model  1M   8K\n'; exit 0 ;; esac
+mkdir -p modules/spatial .agentlab/reports
+echo "work" >> modules/spatial/fake.cpp
+echo "status: ready" > .agentlab/reports/spatial.md
+git add modules/spatial/fake.cpp .agentlab/reports/spatial.md
+git commit -q -m "worker: fake change"
+exit 0
+SH
+chmod +x "$WS/fake-pi.sh"
+( cd "$WS/a" && WT_ROOT="$WS/wt-a" PI_BIN="$WS/fake-pi.sh" "$ROOT/bin/agentlab" run spatial >/tmp/agentlab-ws-run.log 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: worker in target a"; tail -6 /tmp/agentlab-ws-run.log; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a worker in target a reached target b"; }
+import os, subprocess
+ws = os.environ['WS_DIR']
+def head(repo):
+    return subprocess.run(['git', '-C', os.path.join(ws, repo), 'rev-parse', 'HEAD'],
+                          capture_output=True, text=True).stdout.strip()
+assert head('b') == os.environ['HEAD_B'], (head('b'), os.environ['HEAD_B'])
+log = subprocess.run(['git', '-C', os.path.join(ws, 'b'), 'log', '--oneline'],
+                     capture_output=True, text=True).stdout.splitlines()
+assert len(log) == 1, log
+PYCHECK
+
+"$ROOT/bin/agentlab" targets remove "$WS/b" >/tmp/agentlab-ws-remove.txt 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: targets remove"; cat /tmp/agentlab-ws-remove.txt; }
+( cd "$WS/a" && "$ROOT/bin/agentlab" inbox --workspace --json >/tmp/agentlab-ws-inbox3.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: workspace inbox after remove"; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a removed target is still aggregated"; }
+import json
+items = json.load(open('/tmp/agentlab-ws-inbox3.json'))['items']
+assert {i['target'] for i in items} <= {'a'}, {i['target'] for i in items}
+PYCHECK
+rc=0
+"$ROOT/bin/agentlab" targets remove "$WS/b" >/tmp/agentlab-ws-remove2.txt 2>&1 || rc=$?
+[ "$rc" -eq 2 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: removing an unregistered target exited $rc"; }
+rm -f "$WS/targets.txt"
+rc=0
+( cd "$WS/a" && "$ROOT/bin/agentlab" inbox --workspace ) >/tmp/agentlab-ws-empty.log 2>&1 || rc=$?
+[ "$rc" -eq 2 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: an empty registry exited $rc"; }
+grep -q "targets add" /tmp/agentlab-ws-empty.log && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: no registry hint"; }
+unset AGENTLAB_TARGETS
+rm -rf "$WS"
+
 echo "----"
 echo "smoke: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

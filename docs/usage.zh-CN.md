@@ -244,7 +244,31 @@ Channel：通过 `GITHUB_CLI`（agent 账号）发送 GitHub issue/PR 评论。`
 会显示 outbox 计数和每个 `failed` 的错误；发送失败同时成为收件箱条目 `outbox:<id>`
 （`ATTENTION_OUTBOX_FAILED`，默认 `pending`）。不自动合并，也不以真人身份发言。
 
-## 3.5 一条命令的演示
+## 3.5 Workspace：跨 target 的统一收件箱（v0.7）
+
+workspace 就是一组 target 仓库。注册表是一个纯文本文件（每行一个绝对路径），位于
+`$XDG_CONFIG_HOME/agentlab/targets`，在所有仓库之外，因此不属于任何 target。
+
+```bash
+agentlab targets add            # 注册当前仓库
+agentlab targets add ~/work/OneFLOW
+agentlab targets list [--json]
+agentlab targets remove ~/work/OneFLOW
+agentlab inbox --workspace [--all] [--category L] [--since D] [--json]
+```
+
+`inbox --workspace` 读取每个已注册 target 的 `.agentlab/` 状态，先按 target 分组，再按注意力
+分类。它是严格只读的：不写入任何 target、不改注册表；缺失或没有 `.agentlab/domain.env` 的
+target 会跳过并在 stderr 提示。
+
+决定仍然按 target 隔离：`agentlab decide` 在该 target 仓库内执行，一个 target 的决定不会
+隐藏另一个 target 的条目。`--json` 会为每条加上 `target` 与 `target_path`。
+`AGENTLAB_TARGETS` 可覆盖注册表路径，平台测试即使用它。
+
+target A 的 worker 无法触及 target B：工作树、分支、scope 检查与 gate 都以 A 为根，
+而 workspace 视图只读。
+
+## 3.6 一条命令的演示
 
 ```bash
 bash scripts/demo-attention.sh
