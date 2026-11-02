@@ -2,7 +2,7 @@
 
 # Living TODO
 
-更新：2026-11-02
+更新：2026-11-03
 
 本页是平台仓库的短期交接。长期计划见
 [`IMPLEMENTATION_PLAN.zh-CN.md`](../IMPLEMENTATION_PLAN.zh-CN.md)。本页记录当前在做什么、
@@ -11,27 +11,36 @@
 ## 基线
 
 ```text
-平台        main，92 项 smoke / 27 项 harness
+平台        main，113 项 smoke / 27 项 harness
 目标        OneFLOW（本地 dev），已安装 .agentlab
 Source 身份 lql341-agent，通过 gh-agent
 真人身份    lql341（请求者与审批者）
 ```
 
-## 现在 — v0.4.1 Source 与收件箱硬化
+## 现在 — v0.4.1 Source 与收件箱硬化（已完成）
 
-目标：在增加对外通信之前，让注意力闭环达到可日常使用的可靠度。
+目标：在增加对外通信之前，让注意力闭环达到可日常使用的可靠度。六项全部完成并有 smoke 覆盖；
+下一阶段是 v0.5。
 
-- [ ] Source 分页与限流：超过 100 条通知、HTTP 403/429、部分失败。保留上一次成功轮询状态。
-- [ ] 候选详情：尽可能解析 actor，保留 thread/subject 标识，避免轻微更新产生新候选。
-- [ ] Source 健康：在 `sources/github.json` 记录最近错误、连续失败次数和上次成功轮询；
+- [x] Source 分页与限流：超过 100 条通知、HTTP 403/429、部分失败。保留上一次成功轮询状态。
+- [x] 候选详情：尽可能解析 actor，保留 thread/subject 标识，避免轻微更新产生新候选。
+- [x] Source 健康：在 `sources/github.json` 记录最近错误、连续失败次数和上次成功轮询；
       在 `source status` 中显示。
-- [ ] 收件箱过滤：`--category`、`--since`，`--json` 输出包含 decision 和 ticket id。
+- [x] 收件箱过滤：`--category`、`--since`，`--json` 输出包含 decision 和 ticket id。
       `fyi` 仍默认隐藏。
-- [ ] 决策审计：只读的 `agentlab decisions` 视图，读取 `.agentlab/decisions/`；不新增状态。
-- [ ] 测试：分页、429、候选更新、decision 列表。
+- [x] 决策审计：只读的 `agentlab decisions` 视图，读取 `.agentlab/decisions/`；不新增状态。
+- [x] 测试：分页、429、候选更新、decision 列表。
 
-验收：连续两次轮询不产生重复候选；限流轮询保留上次状态并报告错误；inbox 过滤结果与
-`--json` 一致。
+实现说明：
+
+- 候选 id 改为 `gh-<thread id>`（原为 `gh-<thread>-<timestamp>`），旧候选文件不再复用；
+  删除旧文件或重新轮询。
+- `--limit` 现在是「处理 N 条后停止」，默认不限制。
+- actor 解析对每个变化的 issue/PR 调用一次 `gh api`；`--input` fixture 跳过，保持离线可复现。
+- 没有时间戳的条目在 `inbox --since` 下保留，而不是被丢弃。
+
+验收：smoke（113 项）覆盖——重复轮询不产生重复候选；限流轮询以非零码退出，同时保留上次
+计数与 `last_ok`；inbox 过滤结果与 `--json` 一致。
 
 ## 下一步 — v0.5 Outbox 与 Channel
 
@@ -92,5 +101,7 @@ v0.4.1 验收前不要开始 v0.5。
 - v0.2 Attention Inbox。
 - v0.3 Ticket 账本。
 - v0.4 GitHub Source observe 模式；agent 账号通过 `gh-agent`。
+- v0.4.1 Source/收件箱硬化：分页、限流、轮询健康度、每线程一个候选、inbox 过滤、
+  `agentlab decisions`。
 - 安装器创建 `tickets/candidates/sources/decisions`；`update` 补充缺失 env key，不覆盖已有值。
 - 一条命令的注意力演示（`scripts/demo-attention.sh`）。

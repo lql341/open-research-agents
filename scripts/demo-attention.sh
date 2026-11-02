@@ -6,7 +6,7 @@ set -euo pipefail
 HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LAB="${AGENTLAB_BIN:-$HOME_DIR/bin/agentlab}"
 FIXTURE="$HOME_DIR/tests/fixtures/github-notifications.json"
-CANDIDATE="gh-1001-20261102t000000z"
+CANDIDATE="gh-1001"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 REPO="$TMP/repo"

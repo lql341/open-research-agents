@@ -244,6 +244,14 @@ agentlab decide candidate:<id> --approve --workstream <ws> --note "..."
 这会创建一个 `source=github` 的已授权 ticket。拒绝候选会记录决定，不创建 ticket。
 轮询不会把通知标记为已读。
 
+轮询会读取所有通知分页；某一页失败（403/429 或其他错误）时保留上一次成功轮询，
+`source github status` 显示 `last_ok`、`consecutive_failures` 和 `last_error`。
+每个通知线程只对应一个候选（`gh-<thread id>`）：重复轮询不会产生重复候选，
+线程内容发生实质变化时把候选重新置为 `pending` 并追加一条 `updates`。
+
+`agentlab inbox --category`、`agentlab inbox --since`、`agentlab decisions` 覆盖日常分拣：
+筛选当前需要人处理的事项，以及查看已做出的决定（只读，不产生新状态）。
+
 ## 5. 运行、审查、集成
 
 ```bash

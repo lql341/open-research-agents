@@ -56,7 +56,11 @@ The inbox answers one question: **what needs a human now?**
 ```bash
 agentlab inbox                 # pending and review
 agentlab inbox --all           # include fyi
-agentlab inbox --json          # machine-readable
+agentlab inbox --json          # machine-readable (decision and ticket per item)
+agentlab inbox --category pending,review
+agentlab inbox --since 2026-11-01
+agentlab decisions             # decisions already recorded (read-only)
+agentlab decisions --kind candidate --json
 agentlab decide <id> --ack     # acknowledge an item
 agentlab decide <id> --approve # approve an RFC
 agentlab decide <id> --reject  # reject an RFC
@@ -86,10 +90,16 @@ ATTENTION_CANDIDATE=pending
 ```
 
 `pending` is shown first, then `review`; `fyi` is hidden unless `--all` is used.
+`--category` restricts the output to the listed categories and `--since` drops
+items older than the given date (items without a timestamp are kept).
 `agentlab decide` records the decision under `.agentlab/decisions/`. A decision
 applies only to the exact content it was made on; a changed report, RFC, gate, or
 log produces a new item. Approving or rejecting an RFC also changes its `Status`
 field.
+
+`agentlab decisions` is a read-only view over `.agentlab/decisions/`; it adds no
+state. `agentlab inbox --json` carries the last decision and, when one exists, the
+ticket id for every item.
 
 ## 3.2 Ticket ledger (v0.3)
 
@@ -150,7 +160,13 @@ agentlab source github poll --input tests/fixtures/github-notifications.json --r
 ```
 
 `--input` reads a saved notification list instead of calling GitHub; it is used by
-the platform tests and for offline review.
+the platform tests and for offline review. `--limit` stops after N notifications
+(default: no limit).
+
+Polling reads every page of notifications (100 per page), so more than 100
+notifications are not silently dropped. If a page fails with HTTP 403/429 or any
+other error, the poll exits non-zero, reports `rate_limited` / `gh_api_failed` on
+stderr, and keeps the counts and `last_ok` from the last successful poll.
 
 The repository defaults to `GITHUB_REPOSITORY` in `.agentlab/target.env`, then to
 `<GITHUB_CLI> repo view`. Set `GITHUB_CLI` to the **agent account wrapper**, not
@@ -162,8 +178,15 @@ GITHUB_REPOSITORY=lql341/OneFLOW
 ```
 
 `agentlab source github status` reports the account identity, so a misconfigured
-human account is visible. Polling is read-only: it does not mark notifications as
-read.
+human account is visible, plus poll health: `last_poll`, `last_ok`, `ok`,
+`consecutive_failures`, and `last_error`. Polling is read-only: it does not mark
+notifications as read.
+
+One candidate per notification thread: `id` is `gh-<thread id>`. A poll that only
+bumps the thread's `updated_at` leaves the record alone, while a material change
+(title or subject URL) appends to `updates` and re-opens the candidate as
+`pending`. The actor is resolved from the issue/PR when the subject URL allows it
+(live polls only) and stays `unknown` otherwise.
 
 A candidate is approved with an explicit workstream:
 

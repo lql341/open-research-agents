@@ -282,20 +282,49 @@ def candidate_items(agentlab: Path, policy: dict[str, str]) -> list[dict[str, ob
     return items
 
 
-def load_decisions(decisions_dir: Path) -> dict[str, set[str]]:
-    decisions: dict[str, set[str]] = {}
+def load_decisions(decisions_dir: Path) -> list[dict[str, object]]:
+    records: list[dict[str, object]] = []
     if not decisions_dir.is_dir():
-        return decisions
+        return records
     for path in decisions_dir.glob("*.json"):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        item_id = record.get("id")
-        fp = record.get("fingerprint")
-        if isinstance(item_id, str) and isinstance(fp, str):
-            decisions.setdefault(item_id, set()).add(fp)
-    return decisions
+        if isinstance(record.get("id"), str):
+            records.append(record)
+    records.sort(key=lambda r: str(r.get("at", "")))
+    return records
+
+
+def decided(items: list[dict[str, object]], records: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Drop items a human (or worker) already decided for their current fingerprint."""
+    decided_pairs = {(str(r.get("id")), str(r.get("fingerprint"))) for r in records}
+    return [i for i in items if (str(i["id"]), str(i["fingerprint"])) not in decided_pairs]
+
+
+def annotate(items: list[dict[str, object]], records: list[dict[str, object]], agentlab: Path) -> None:
+    """Attach the last decision and the ticket id (when one exists) to each item."""
+    last: dict[str, dict[str, object]] = {}
+    for record in records:
+        last[str(record["id"])] = record
+    ticket_dir = agentlab / "tickets"
+    for item in items:
+        record = last.get(str(item["id"]))
+        item["decision"] = ({"decision": record.get("decision"), "at": record.get("at", ""),
+                             "note": record.get("note", "")} if record else None)
+        stem = str(item["id"]).split(":", 1)[-1]
+        item["ticket"] = stem if (ticket_dir / f"{stem}.json").is_file() else None
+
+
+def parse_time(value: str | None) -> str:
+    """Normalise YYYY-MM-DD or ISO timestamps for lexicographic comparison."""
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if len(value) == 10:
+        return value + "T00:00:00"
+    return value.replace("Z", "+00:00")
 
 
 def collect(root: Path) -> tuple[dict[str, str], list[dict[str, object]]]:
@@ -305,7 +334,7 @@ def collect(root: Path) -> tuple[dict[str, str], list[dict[str, object]]]:
     policy = policy_from_env(env)
     modules = env.get("MODULES", "").split()
     wt_root = Path(os.environ.get("WT_ROOT") or (root.parent / f"{root.name}-wt"))
-    decisions = load_decisions(agentlab / "decisions")
+    records = load_decisions(agentlab / "decisions")
 
     items: list[dict[str, object]] = []
     for path in sorted((agentlab / "reports").glob("*.md")):
@@ -330,15 +359,20 @@ def collect(root: Path) -> tuple[dict[str, str], list[dict[str, object]]]:
             if item:
                 items.append(item)
 
-    visible: list[dict[str, object]] = []
-    for item in items:
-        if item["category"] == "ignore":
-            continue
-        if item["fingerprint"] in decisions.get(str(item["id"]), set()):
-            continue
-        visible.append(item)
+    items = [i for i in items if i["category"] != "ignore"]
+    annotate(items, records, agentlab)
+    visible = decided(items, records)
     visible.sort(key=lambda i: (CATEGORIES.index(str(i["category"])), str(i["id"])))
     return policy, visible
+
+
+def filter_items(items: list[dict[str, object]], categories: list[str], since: str) -> list[dict[str, object]]:
+    """Apply --category and --since. Items without a timestamp survive --since."""
+    cutoff = parse_time(since)
+    chosen = [i for i in items if not categories or str(i["category"]) in categories]
+    if not cutoff:
+        return chosen
+    return [i for i in chosen if not str(i.get("at", "")) or parse_time(str(i["at"])) >= cutoff]
 
 
 def print_items(root: Path, policy: dict[str, str], items: list[dict[str, object]], show_all: bool) -> None:
@@ -367,12 +401,41 @@ def command_inbox(args: argparse.Namespace) -> int:
     if not (root / ".agentlab" / "domain.env").is_file():
         print("inbox: .agentlab/ not found; run: agentlab install <domain> <target> <repo>", file=sys.stderr)
         return 2
+    categories = [c.strip() for c in (args.category or "").split(",") if c.strip()]
+    unknown = [c for c in categories if c not in CATEGORIES]
+    if unknown:
+        print(f"inbox: unknown category {unknown[0]}; expected {', '.join(CATEGORIES)}", file=sys.stderr)
+        return 2
     policy, items = collect(root)
+    items = filter_items(items, categories, args.since)
     if args.json:
         json.dump({"repo": str(root), "policy": policy, "items": items}, sys.stdout, indent=2, ensure_ascii=False)
         print()
     else:
         print_items(root, policy, items, args.all)
+    return 0
+
+
+def command_decisions(args: argparse.Namespace) -> int:
+    """Read-only view over .agentlab/decisions/. Never writes state."""
+    root = repo_root()
+    records = load_decisions(root / ".agentlab" / "decisions")
+    if args.kind:
+        records = [r for r in records if str(r.get("kind", "")) == args.kind]
+    if args.since:
+        cutoff = parse_time(args.since)
+        records = [r for r in records if parse_time(str(r.get("at", ""))) >= cutoff]
+    records.reverse()
+    if args.json:
+        json.dump({"repo": str(root), "decisions": records}, sys.stdout, indent=2, ensure_ascii=False)
+        print()
+    elif not records:
+        print("decisions: none recorded")
+    else:
+        for record in records:
+            note = f"  {record['note']}" if record.get("note") else ""
+            print(f"{str(record.get('at', '-'))[:19]:<19} {str(record.get('kind', '-')):<14} "
+                  f"{str(record.get('decision', '-')):<12} {record.get('id')}{note}")
     return 0
 
 
@@ -470,7 +533,15 @@ def build_parser() -> argparse.ArgumentParser:
     inbox = sub.add_parser("inbox", help="show items that need a human")
     inbox.add_argument("--json", action="store_true")
     inbox.add_argument("--all", action="store_true", help="include fyi items")
+    inbox.add_argument("--category", help="comma list: pending,review,fyi")
+    inbox.add_argument("--since", help="only items at or after this date (YYYY-MM-DD or ISO)")
     inbox.set_defaults(func=command_inbox)
+
+    history = sub.add_parser("decisions", help="list recorded decisions (read-only)")
+    history.add_argument("--json", action="store_true")
+    history.add_argument("--kind", help="filter by item kind, e.g. candidate, ticket, rfc")
+    history.add_argument("--since", help="only decisions at or after this date")
+    history.set_defaults(func=command_decisions)
 
     decide = sub.add_parser("decide", help="record a decision for one item")
     decide.add_argument("id")

@@ -262,6 +262,16 @@ That creates an authorized ticket with `source=github`. Rejecting the candidate
 records the decision and creates nothing. Polling never marks notifications as
 read.
 
+Polling reads every notification page and keeps the last successful poll when a
+page fails (403/429 or any other error); `source github status` shows `last_ok`,
+`consecutive_failures`, and `last_error`. One candidate per notification thread
+(`gh-<thread id>`): a repeat poll does not duplicate it, and a material change to
+the thread re-opens it as `pending` with an `updates` entry.
+
+`agentlab inbox --category`, `agentlab inbox --since`, and `agentlab decisions`
+cover triage: filter what needs attention now, and read what was already decided
+without touching state.
+
 ## 5. Run, review, integrate
 
 ```bash

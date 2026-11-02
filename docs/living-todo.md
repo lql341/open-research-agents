@@ -2,7 +2,7 @@
 
 # Living TODO
 
-Updated: 2026-11-02
+Updated: 2026-11-03
 
 This is the short-term handoff for the platform repository. The long-term plan is
 [`IMPLEMENTATION_PLAN.md`](../IMPLEMENTATION_PLAN.md). This page records what is
@@ -11,32 +11,41 @@ being worked on now, what comes next, and what is explicitly undecided.
 ## Baseline
 
 ```text
-platform        main, 92 smoke checks / 27 harness checks
+platform        main, 113 smoke checks / 27 harness checks
 target          OneFLOW (local dev), .agentlab installed
 source identity lql341-agent through gh-agent
 human identity  lql341 (requester and approver)
 ```
 
-## Now — v0.4.1 source and inbox hardening
+## Now — v0.4.1 source and inbox hardening (done)
 
 Goal: make the attention loop reliable enough for daily use before adding outbound
-communication.
+communication. All six items landed with smoke coverage; the next phase is v0.5.
 
-- [ ] Source pagination and rate-limit handling: more than 100 notifications,
+- [x] Source pagination and rate-limit handling: more than 100 notifications,
       HTTP 403/429, and partial failure. Keep the last successful poll.
-- [ ] Candidate detail: resolve the actor when possible, keep thread/subject
+- [x] Candidate detail: resolve the actor when possible, keep thread/subject
       identifiers, and avoid creating a new candidate for a trivial update.
-- [ ] Candidate health: record last error, consecutive failures, and last
+- [x] Candidate health: record last error, consecutive failures, and last
       successful poll in `sources/github.json`; surface it in `source status`.
-- [ ] Inbox filters: `--category`, `--since`, and `--json` output that includes
+- [x] Inbox filters: `--category`, `--since`, and `--json` output that includes
       decisions and ticket ids. Keep `fyi` hidden by default.
-- [ ] Decision audit: a read-only `agentlab decisions` view over
+- [x] Decision audit: a read-only `agentlab decisions` view over
       `.agentlab/decisions/`; no new state.
-- [ ] Tests: pagination, 429, candidate update, decision listing.
+- [x] Tests: pagination, 429, candidate update, decision listing.
 
-Acceptance: two consecutive polls never duplicate a candidate; a rate-limited poll
-leaves the previous state intact and reports an error; inbox filters return the same
-items as `--json`.
+Notes from the implementation:
+
+- Candidate ids are now `gh-<thread id>` (previously `gh-<thread>-<timestamp>`),
+  so old candidate files are not reused; delete them or re-poll.
+- `--limit` now means "stop after N notifications" and defaults to no limit.
+- Actor resolution uses one `gh api` call per changed issue/PR and is skipped for
+  `--input` fixtures, which stay offline and reproducible.
+- Items without a timestamp survive `inbox --since` rather than being dropped.
+
+Acceptance: met by the smoke suite (113 checks) — repeat polls do not duplicate a
+candidate, a rate-limited poll keeps the previous counts and `last_ok` while
+exiting non-zero, and inbox filters return the same items as `--json`.
 
 ## Next — v0.5 Outbox and Channel
 
@@ -106,6 +115,8 @@ update this page. Do not start v0.5 before v0.4.1 acceptance.
 - v0.2 Attention Inbox.
 - v0.3 Ticket ledger.
 - v0.4 GitHub Source in observe mode; agent account through `gh-agent`.
+- v0.4.1 source/inbox hardening: pagination, rate limits, poll health, one
+  candidate per thread, inbox filters, `agentlab decisions`.
 - Installer creates `tickets/candidates/sources/decisions`; `update` merges missing
   env keys without overwriting values.
 - One-command attention demo (`scripts/demo-attention.sh`).

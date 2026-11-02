@@ -342,18 +342,18 @@ r=json.load(open('/tmp/agentlab-source.json'))
 assert r['created']==2
 assert r['skipped']==1
 ids={c['id'] for c in r['candidates']}
-assert 'gh-1001-20261102t000000z' in ids
-assert 'gh-1002-20261102t000100z' in ids
+assert 'gh-1001' in ids
+assert 'gh-1002' in ids
 PYCHECK
 ( cd "$SOURCE" && "$ROOT/bin/agentlab" inbox --json >/tmp/agentlab-source-inbox.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: source inbox"; }
 python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: candidate inbox item"; }
 import json
 items={i['id']:i for i in json.load(open('/tmp/agentlab-source-inbox.json'))['items']}
-assert items['candidate:gh-1001-20261102t000000z']['category']=='pending'
-assert items['candidate:gh-1002-20261102t000100z']['category']=='pending'
+assert items['candidate:gh-1001']['category']=='pending'
+assert items['candidate:gh-1002']['category']=='pending'
 PYCHECK
-( cd "$SOURCE" && "$ROOT/bin/agentlab" decide candidate:gh-1001-20261102t000000z --approve --workstream spatial --note "accepted" >/tmp/agentlab-source-approve.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: candidate approve"; cat /tmp/agentlab-source-approve.txt; }
-( cd "$SOURCE" && "$ROOT/bin/agentlab" ticket show gh-1001-20261102t000000z --json >/tmp/agentlab-source-ticket.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: candidate ticket"; }
+( cd "$SOURCE" && "$ROOT/bin/agentlab" decide candidate:gh-1001 --approve --workstream spatial --note "accepted" >/tmp/agentlab-source-approve.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: candidate approve"; cat /tmp/agentlab-source-approve.txt; }
+( cd "$SOURCE" && "$ROOT/bin/agentlab" ticket show gh-1001 --json >/tmp/agentlab-source-ticket.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: candidate ticket"; }
 python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: candidate ticket state"; }
 import json
 t=json.load(open('/tmp/agentlab-source-ticket.json'))
@@ -361,7 +361,7 @@ assert t['status']=='authorized'
 assert t['source']=='github'
 assert t['strength']=='explicit'
 PYCHECK
-( cd "$SOURCE" && "$ROOT/bin/agentlab" decide candidate:gh-1002-20261102t000100z --reject --note "not now" >/tmp/agentlab-source-reject.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: candidate reject"; }
+( cd "$SOURCE" && "$ROOT/bin/agentlab" decide candidate:gh-1002 --reject --note "not now" >/tmp/agentlab-source-reject.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: candidate reject"; }
 ( cd "$SOURCE" && "$ROOT/bin/agentlab" source github status --json >/tmp/agentlab-source-status.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: source status"; }
 python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: source status count"; }
 import json
@@ -369,6 +369,140 @@ r=json.load(open('/tmp/agentlab-source-status.json'))
 assert r['pending_candidates']==0
 PYCHECK
 rm -rf "$SOURCE"
+
+echo "== github source pagination, rate limits, candidate identity"
+PAGED="$TMP/paged"
+mkdir -p "$PAGED/bin"
+cp -R "$ROOT/tests/fixtures/mini-target/." "$PAGED/"
+( cd "$PAGED" && git init -q -b main && git add -A && git commit -q -m init ) >/dev/null
+cat > "$PAGED/bin/gh-fake" <<'FAKE'
+#!/usr/bin/env python3
+import json, os, sys
+
+args = sys.argv[1:]
+mode = os.environ.get('FAKE_GH_MODE', 'ok')
+if args[:2] == ['api', 'user']:
+    print('octobot')
+    sys.exit(0)
+if args[:1] != ['api']:
+    sys.exit(1)
+path = args[1]
+if 'page=' not in path:
+    print(json.dumps({'user': {'login': 'octobot'}}))
+    sys.exit(0)
+page = int(path.rsplit('page=', 1)[1])
+if mode == '429' and page == 2:
+    print('HTTP 429: rate limit exceeded', file=sys.stderr)
+    sys.exit(1)
+if page > 2:
+    print('[]')
+    sys.exit(0)
+count = 100 if page == 1 else 50
+items = []
+for i in range(count):
+    n = (page - 1) * 100 + i
+    title = 'thread 0 retitled' if (mode == 'material' and n == 0) else 'thread %d' % n
+    updated = '2026-11-03T01:00:00Z' if (mode == 'bump' and n == 0) else '2026-11-03T00:00:00Z'
+    items.append({
+        'id': str(3000 + n),
+        'reason': 'mention' if n % 2 == 0 else 'subscribed',
+        'updated_at': updated,
+        'subject': {'title': title, 'type': 'Issue',
+                    'url': 'https://api.github.com/repos/lql341/OneFLOW/issues/%d' % (n + 1)},
+        'repository': {'full_name': 'lql341/OneFLOW'},
+    })
+print(json.dumps(items))
+FAKE
+chmod +x "$PAGED/bin/gh-fake"
+poll_paged() { ( export GITHUB_CLI="$PAGED/bin/gh-fake"; export FAKE_GH_MODE="$1"; cd "$PAGED" && "$ROOT/bin/agentlab" source github poll --repo lql341/OneFLOW --json ); }
+
+poll_paged ok >/tmp/agentlab-paged1.json 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: paged poll"; cat /tmp/agentlab-paged1.json; }
+PAGED="$PAGED" python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: paged counts and actor"; }
+import json, os
+r = json.load(open('/tmp/agentlab-paged1.json'))
+assert r['fetched'] == 150, r
+assert r['created'] == 150, r['created']
+assert r['updated'] == 0 and r['skipped'] == 0, r
+first = r['candidates'][0]
+assert all(c['sender'] == 'octobot' for c in r['candidates']), first
+assert first['id'] == 'gh-3000' and first['number'] == 1, first
+assert os.path.isdir(os.path.join(os.environ['PAGED'], '.agentlab/candidates'))
+PYCHECK
+
+poll_paged bump >/tmp/agentlab-paged2.json 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: repeat poll"; cat /tmp/agentlab-paged2.json; }
+PAGED="$PAGED" python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: repeat poll duplicated a candidate"; }
+import json, os
+r = json.load(open('/tmp/agentlab-paged2.json'))
+assert r['created'] == 0 and r['updated'] == 0 and r['skipped'] == 150, r
+files = os.listdir(os.path.join(os.environ['PAGED'], '.agentlab/candidates'))
+assert len(files) == 150, len(files)
+PYCHECK
+
+cp "$PAGED/.agentlab/sources/github.json" /tmp/agentlab-paged-before.json
+rc=0
+poll_paged 429 >/tmp/agentlab-paged3.json 2>/tmp/agentlab-paged3.err || rc=$?
+[ "$rc" -ne 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: rate-limited poll should exit non-zero"; }
+grep -q rate_limited /tmp/agentlab-paged3.err && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: rate limit not reported"; cat /tmp/agentlab-paged3.err; }
+( cd "$PAGED" && "$ROOT/bin/agentlab" source github status --json >/tmp/agentlab-paged-status.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: paged source status"; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: rate limit did not keep the last successful poll"; }
+import json
+s = json.load(open('/tmp/agentlab-paged-status.json'))
+before = json.load(open('/tmp/agentlab-paged-before.json'))
+assert s['ok'] is False, s
+assert s['consecutive_failures'] == 1, s
+assert 'rate_limited' in s['last_error'], s
+for key in ('last_ok', 'fetched', 'created', 'updated', 'skipped'):
+    assert s[key] == before[key], (key, s[key], before[key])
+assert s['last_poll'] > before['last_poll'], s
+PYCHECK
+
+poll_paged material >/tmp/agentlab-paged4.json 2>&1 && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: material update poll"; cat /tmp/agentlab-paged4.json; }
+PAGED="$PAGED" python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: a material update did not reopen the candidate"; }
+import json, os
+r = json.load(open('/tmp/agentlab-paged4.json'))
+assert r['created'] == 0 and r['updated'] == 1 and r['skipped'] == 149, r
+record = json.load(open(os.path.join(os.environ['PAGED'], '.agentlab/candidates/gh-3000.json')))
+assert record['status'] == 'pending', record
+assert record['title'] == 'thread 0 retitled', record
+assert record['first_seen'] and record['updates'], record
+assert record['updates'][0]['previous_title'] == 'thread 0', record['updates']
+PYCHECK
+
+( cd "$PAGED" && "$ROOT/bin/agentlab" inbox --category pending --since 2020-01-01 --json >/tmp/agentlab-paged-inbox.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: inbox filters"; cat /tmp/agentlab-paged-inbox.json; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: inbox filter result"; }
+import json
+items = [i for i in json.load(open('/tmp/agentlab-paged-inbox.json'))['items'] if i['kind'] == 'candidate']
+assert len(items) == 150, len(items)
+assert all(i['category'] == 'pending' for i in items)
+assert all(i['decision'] is None for i in items)
+assert items[0]['ticket'] is None, items[0]
+PYCHECK
+( cd "$PAGED" && "$ROOT/bin/agentlab" inbox --category review --json >/tmp/agentlab-paged-review.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: inbox category filter"; }
+( cd "$PAGED" && "$ROOT/bin/agentlab" inbox --since 2100-01-01 --json >/tmp/agentlab-paged-future.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: inbox since filter"; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: inbox filters leaked items"; }
+import json
+for name in ('review', 'future'):
+    items = [i for i in json.load(open('/tmp/agentlab-paged-%s.json' % name))['items'] if i['kind'] == 'candidate']
+    assert items == [], (name, items[:1])
+PYCHECK
+( cd "$PAGED" && "$ROOT/bin/agentlab" inbox --category nope >/tmp/agentlab-paged-bad.txt 2>&1 ) && { fail=$((fail+1)); echo "FAILED: unknown --category accepted"; } || pass=$((pass+1))
+
+( cd "$PAGED" && "$ROOT/bin/agentlab" decide candidate:gh-3000 --approve --workstream spatial --note "take it" >/tmp/agentlab-paged-approve.txt 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: paged candidate approve"; cat /tmp/agentlab-paged-approve.txt; }
+( cd "$PAGED" && "$ROOT/bin/agentlab" inbox --all --json >/tmp/agentlab-paged-decided.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: inbox after approve"; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: approved candidate still in the inbox"; }
+import json
+r = json.load(open('/tmp/agentlab-paged-decided.json'))
+assert 'candidate:gh-3000' not in {i['id'] for i in r['items']}
+PYCHECK
+( cd "$PAGED" && "$ROOT/bin/agentlab" decisions --kind candidate --json >/tmp/agentlab-paged-decisions.json 2>&1 ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: decisions view"; cat /tmp/agentlab-paged-decisions.json; }
+python3 - <<'PYCHECK' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAILED: decision record content"; }
+import json
+records = json.load(open('/tmp/agentlab-paged-decisions.json'))['decisions']
+assert len(records) == 1, records
+assert records[0]['id'] == 'candidate:gh-3000', records[0]
+assert records[0]['decision'] == 'approved', records[0]
+PYCHECK
+rm -rf "$PAGED"
 
 echo "----"
 echo "smoke: $pass passed, $fail failed"

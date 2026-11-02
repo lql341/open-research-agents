@@ -96,7 +96,10 @@ agentlab - run Pi-based collaborative workstreams in a target repository
   agentlab update [--no-pull]                 update the tool, then re-apply the pack to the current repo
   agentlab uninstall [--force] [--yes]        remove .agentlab from the current repo
   agentlab status [--json]                    workstream, report, gate and pending decisions
-  agentlab inbox [--all] [--json]             attention inbox: only items that need a human
+  agentlab inbox [--all] [--json] [--category LIST] [--since DATE]
+                                              attention inbox: only items that need a human
+  agentlab decisions [--json] [--kind KIND] [--since DATE]
+                                              decisions already recorded (read-only)
   agentlab decide <id> [--ack|--approve|--reject] [--note TEXT]
   agentlab ticket <new|list|show|authorize|reject|set|revalidate|resume> ...
   agentlab source github <poll|status> [--repo OWNER/NAME] [--input FILE]
@@ -122,6 +125,7 @@ Per-command help:
   agentlab ticket --help
   agentlab source github poll --help
   agentlab inbox --help
+  agentlab decisions --help
 
 Environment:
   AGENTLAB_CONFIG   config file (default: ${XDG_CONFIG_HOME:-$HOME/.config}/agentlab/config.toml)
@@ -198,6 +202,13 @@ case "$cmd" in
     [ -n "$PYTHON" ] || { echo "agentlab: python3 (or python) is required for 'decide'" >&2; exit 2; }
     with_profile
     exec "$PYTHON" "$AGENTLAB/scripts/inbox.py" decide "$@"
+    ;;
+
+  decisions)
+    has_agentlab
+    [ -n "$PYTHON" ] || { echo "agentlab: python3 (or python) is required for 'decisions'" >&2; exit 2; }
+    with_profile
+    exec "$PYTHON" "$AGENTLAB/scripts/inbox.py" decisions "$@"
     ;;
 
   ticket)

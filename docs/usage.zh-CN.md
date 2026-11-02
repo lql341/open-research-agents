@@ -53,7 +53,11 @@ agentlab integrate <ws...>       # 合并并运行集成门禁
 ```bash
 agentlab inbox                 # pending 和 review
 agentlab inbox --all           # 包含 fyi
-agentlab inbox --json          # 机器可读
+agentlab inbox --json          # 机器可读（每条含 decision 与 ticket）
+agentlab inbox --category pending,review
+agentlab inbox --since 2026-11-01
+agentlab decisions             # 已记录的决定（只读）
+agentlab decisions --kind candidate --json
 agentlab decide <id> --ack     # 确认条目
 agentlab decide <id> --approve # 批准 RFC
 agentlab decide <id> --reject  # 拒绝 RFC
@@ -83,8 +87,12 @@ ATTENTION_CANDIDATE=pending
 ```
 
 `pending` 优先显示，其次是 `review`；`fyi` 默认隐藏，使用 `--all` 显示。
+`--category` 只显示指定分类，`--since` 过滤掉早于该日期的条目（没有时间戳的条目保留）。
 `agentlab decide` 将决定记录在 `.agentlab/decisions/`。决定只对做出决定时的内容生效；
 报告、RFC、gate 或日志变化后会产生新条目。批准或拒绝 RFC 时，也会修改其 `Status` 字段。
+
+`agentlab decisions` 是 `.agentlab/decisions/` 的只读视图，不产生新状态。
+`agentlab inbox --json` 会为每条条目带上最近一次决定，以及（如存在）ticket id。
 
 ## 3.2 Ticket 账本（v0.3）
 
@@ -142,6 +150,11 @@ agentlab source github poll --input tests/fixtures/github-notifications.json --r
 ```
 
 `--input` 读取已保存的通知列表，不调用 GitHub；平台测试和离线审查使用该方式。
+`--limit` 在处理 N 条通知后停止（默认不限制）。
+
+轮询会读取所有分页（每页 100 条），因此超过 100 条的通知不会被静默丢弃。若某一页返回
+HTTP 403/429 或其他错误，轮询以非零码退出，在 stderr 报告 `rate_limited` /
+`gh_api_failed`，并保留上一次成功轮询的计数与 `last_ok`。
 
 仓库默认取 `.agentlab/target.env` 中的 `GITHUB_REPOSITORY`，否则使用
 `<GITHUB_CLI> repo view`。`GITHUB_CLI` 必须指向 **agent 账号 wrapper**，而不是真人账号。
@@ -152,8 +165,13 @@ GITHUB_CLI=gh-agent
 GITHUB_REPOSITORY=lql341/OneFLOW
 ```
 
-`agentlab source github status` 会显示账号身份，因此配置错成真人账号时可以直接看出来。
+`agentlab source github status` 会显示账号身份，因此配置错成真人账号时可以直接看出来，
+并显示轮询健康度：`last_poll`、`last_ok`、`ok`、`consecutive_failures`、`last_error`。
 轮询是只读的：不会把通知标记为已读。
+
+每个通知线程只对应一个候选：`id` 为 `gh-<thread id>`。仅 `updated_at` 变化的轮询不会改动记录；
+标题或主题 URL 发生变化时，会追加到 `updates` 并把候选重新置为 `pending`。
+主题 URL 可解析时（仅实时轮询）会解析出操作者，否则保持 `unknown`。
 
 批准候选时必须指定 workstream：
 
