@@ -156,4 +156,4 @@ bash scripts/demo-attention.sh      # 一条命令的注意力演示：candidate
 
 ## License
 
-MIT。依赖审查后可能调整。
+MITNC-1.0。依赖审查后可能调整。

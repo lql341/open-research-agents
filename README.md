@@ -164,4 +164,4 @@ implementations, follow [`docs/validation.md`](docs/validation.md).
 
 ## License
 
-MIT. The license may change after a dependency review.
+MITNC-1.0. The license may change after a dependency review.

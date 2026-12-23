@@ -2,7 +2,7 @@
 
 # Agent Installation Protocol
 
-**Audience: a coding agent (Pi, Codex, Claude Code, or similar). The human only
+**Audience: a coding agent (Pi, Codex, or similar). The human only
 answers questions and approves actions.**
 
 This document is an executable protocol. Follow it in order. Run every
